@@ -139,9 +139,24 @@
       "refetchable": false,
       "in_repo": true,
       "note": "Derived from kathmandu_cems_grading (which can be downloaded again); kept because it is small and already checked."
+    },
+    {
+      "id": "antakya_osm_roads_water",
+      "city": "antakya",
+      "what": "OpenStreetMap roads (highway=*) and water (waterway=*, natural=water) over the damage-data zone, bbox 36.1850,36.1250 to 36.2320,36.1790: 3,268 ways (2,413 residential, 157 tertiary, 136 service, 105 primary, 82 secondary, 22 trunk, ...; 34 streams, 2 river ways). Fetched 2026-11-20 from the overpass.kumi.systems mirror; its OSM data is dated 2026-07-15 (osm_base). Today's roads, not those of February 2023.",
+      "role": "roads and water",
+      "url": null,
+      "page": "https://www.openstreetmap.org/copyright",
+      "file": "snapshots/antakya_osm_roads_water_2026-07-15.geojson.gz",
+      "bytes_uncompressed": 1082932,
+      "sha256_uncompressed": "91d8c9d9c3a0399e1ca979658cf52b3a840c359a7147c5b7c30f22d68f0d9272",
+      "licence": "ODbL 1.0",
+      "credit": "© OpenStreetMap contributors, ODbL",
+      "retrieved": "2026-11-20",
+      "refetchable": false,
+      "in_repo": true,
+      "note": "OpenStreetMap changes, so this snapshot is kept in the repository."
     }
   ],
-  "still_to_fetch": [
-    "Antakya roads: an OpenStreetMap extract of Antakya (roads only; today's OSM keeps only about 14% of the destroyed buildings, so buildings come from Microsoft). Snapshot it under snapshots/ when taken, like Kathmandu."
-  ]
+  "still_to_fetch": []
 }

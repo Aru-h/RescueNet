@@ -25,7 +25,7 @@ python3 data/real_cities/fetch.py --check    # check only
 | Kathmandu | Copernicus EMS [EMSR125](https://mapping.emergency.copernicus.eu/activations/EMSR125), 01 Kathmandu, grading v4 (and the 961 points taken from it, snapshot) | Damage points, gathering points, road blocks | Free reproduction and adaptation with credit |
 | Kathmandu | Microsoft Global ML Building Footprints, quadkey 123131221 | Comparison only | ODbL 1.0 |
 
-Still to fetch: an OpenStreetMap extract of Antakya's roads. Snapshot it under `snapshots/` when taken: OpenStreetMap
+Antakya roads and water: `snapshots/antakya_osm_roads_water_2026-07-15.geojson.gz` (OpenStreetMap data of 15 July 2026, fetched 20 November 2026). Kept as a snapshot because OpenStreetMap
 changes, so a later export is a different map.
 
 ## Licences and credit
