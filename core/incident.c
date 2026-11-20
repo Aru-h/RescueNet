@@ -1606,6 +1606,8 @@ static uint8_t find_free_perimeter_cell(int gateway_index, int16_t *out_x, int16
             {
                 if(x != 0 && y != 0 && x != GRID_WIDTH - 1 && y != GRID_HEIGHT - 1)
                     continue;
+                if(!exit_edge_allowed(x, y))
+                    continue;
 
                 if(require_dry && !environment_cell_is_navigable(x, y))
                     continue;
@@ -1725,6 +1727,8 @@ void initialize_evacuation_gateways(uint32_t seed) //incident
                         g_evacuation_gateways[i].loc_y = random_range_stream(STREAM_EVACUATION_GATEWAYS,0, GRID_HEIGHT - 1);
                         break;
                 }
+                if(!exit_edge_allowed(g_evacuation_gateways[i].loc_x, g_evacuation_gateways[i].loc_y))
+                    continue;   /* an inner edge of a several-sector city: draw again (counts as an attempt) */
             }
 
             valid_position = 1;

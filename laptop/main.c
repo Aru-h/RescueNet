@@ -353,6 +353,17 @@ int main(int argc, char **argv)
             continue;
         }
 
+        /* Which edges of this sector may hold exits, as letters T B L R (top y=0, bottom, left x=0, right): in a
+         * several-sector city only the city's outer edges lead off the map. Default: every edge. */
+        if(strncmp(argv[i], "--exit-edges=", 13) == 0)
+        {
+            uint8_t m = 0;
+            for(const char *c = argv[i] + 13; *c; c++)
+                m |= (uint8_t)(*c == 'T' ? EXIT_EDGE_TOP : *c == 'B' ? EXIT_EDGE_BOTTOM : *c == 'L' ? EXIT_EDGE_LEFT : *c == 'R' ? EXIT_EDGE_RIGHT : 0);
+            g_exit_edge_mask = m;
+            continue;
+        }
+
         if(strncmp(argv[i], "--vbus-loss=", 12) == 0)
         {
 #if VIRTUAL_BUS_ENABLED

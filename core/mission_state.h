@@ -572,6 +572,20 @@ extern uint32_t g_world_seed;
    0, the default and the only value the board ever has, means the run uses the world seed as before. */
 extern uint32_t g_world_run_seed_override;
 static inline uint32_t world_run_seed(void) { return g_world_run_seed_override ? g_world_run_seed_override : g_world_seed; }
+/* Which edges of this sector may hold exits (laptop only): bit 1 top (y = 0), 2 bottom (y = GRID_HEIGHT - 1), 4 left
+   (x = 0), 8 right (x = GRID_WIDTH - 1). In a several-sector city only the city's outer edges lead off the map. 0, the
+   default and the board's only value, means every edge as before. */
+#define EXIT_EDGE_TOP    1u
+#define EXIT_EDGE_BOTTOM 2u
+#define EXIT_EDGE_LEFT   4u
+#define EXIT_EDGE_RIGHT  8u
+extern uint8_t g_exit_edge_mask;
+static inline int exit_edge_allowed(int x, int y)
+{
+    if(!g_exit_edge_mask) return 1;
+    return ((g_exit_edge_mask & EXIT_EDGE_TOP) && y == 0) || ((g_exit_edge_mask & EXIT_EDGE_BOTTOM) && y == GRID_HEIGHT - 1) ||
+           ((g_exit_edge_mask & EXIT_EDGE_LEFT) && x == 0) || ((g_exit_edge_mask & EXIT_EDGE_RIGHT) && x == GRID_WIDTH - 1);
+}
 extern CBBAAgentState_t g_cbba_agent_state[NUM_TEAMS];
 extern MissionExecutionTwin_t g_mission_execution_twin[NUM_TEAMS];
 #endif

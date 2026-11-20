@@ -1747,6 +1747,8 @@ static void stage_generate_infrastructure(void)
                     continue;
                 if(x != 0 && y != 0 && x != GRID_WIDTH - 1 && y != GRID_HEIGHT - 1)
                     continue;
+                if(!exit_edge_allowed(x, y))   /* a sector of a city: exits only on the city's outer edges */
+                    continue;
 
                 /* Skip cells already claimed by an earlier gateway */
                 int already_used = 0;
