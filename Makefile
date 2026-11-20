@@ -835,6 +835,12 @@ ZONE_PARITY_DIR = build/zone-parity
 # reachable from every safe zone, storage
 # limits, and sectors at other world offsets agreeing with the home sector.
 CITY_GENERATOR_SEEDS ?= 1 200
+# A city of several sectors (laptop/tools/city_run.py, docs/REQUIREMENTS.md 6a): nine sectors A-I, one earthquake,
+# exits only on the city's outer edges, sectors that do not repeat each other, and the same city replaying the same.
+.PHONY: check-city-run
+check-city-run: $(TARGET)
+	@cd $(TOOLS_DIR) && $(PYTHON) city_selftest.py --binary $(abspath $(TARGET))
+
 .PHONY: check-city-generator
 check-city-generator:
 	@mkdir -p $(SELFTEST_BIN_DIR)

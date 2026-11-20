@@ -17,6 +17,9 @@
  *                pathfinder, on the map as it stands after the earthquake. On the old cities 7 of 300 exits could
  *                not be reached from some starts (docs/CLAIMS.md C25).
  *   limits       building and navigation-node counts stay below their storage limits.
+ *   city         (first 30 seeds) the nine sectors of a 3 x 3 city (each at its offset, with its own run seed and its
+ *                exits only on the city's outer edges; the centre sector keeps them on every edge): every exit is on an
+ *                allowed edge and reachable from every safe zone (laptop/tools/city_run.py runs such cities).
  *   seams        (first 30 seeds) sectors generated with the same seed at other world offsets (--world-offset) agree
  *                with this one: a sector shifted by half a map overlaps it, and the river must be identical, cell for
  *                cell, over the overlap (the course is a function of world position, not of the sector); and a road
@@ -300,6 +303,30 @@ int main(int argc, char **argv)
         check_seam(seed, 1, &edges, &edges_road);
         check_seam(seed, 0, &edges, &edges_road);
     }
+    unsigned city_sectors = 0, city_pairs = 0, city_missing = 0, city_off_edge = 0;
+    for(unsigned seed = first; seed <= last && seed < first + 30; seed++)
+        for(int row = 0; row < 3; row++)
+            for(int col = 0; col < 3; col++)
+            {
+                uint8_t mask = (uint8_t)((row == 0 ? EXIT_EDGE_TOP : 0) | (row == 2 ? EXIT_EDGE_BOTTOM : 0) |
+                                         (col == 0 ? EXIT_EDGE_LEFT : 0) | (col == 2 ? EXIT_EDGE_RIGHT : 0));
+                environment_set_world_offset((col - 1) * GRID_WIDTH, (row - 1) * GRID_HEIGHT);
+                g_exit_edge_mask = mask;
+                g_world_run_seed_override = seed * 31u + (unsigned)(row * 3 + col) + 1u;
+                generate_world(seed);
+                for(uint8_t g = 0; g < NUM_EVACUATION_GATEWAYS; g++)
+                    if(!exit_edge_allowed(g_evacuation_gateways[g].loc_x, g_evacuation_gateways[g].loc_y))
+                    {
+                        city_off_edge++;
+                        fail(seed, "city sector: an exit on an inner edge (sector, exit)", row * 3 + col, g,
+                             g_evacuation_gateways[g].loc_x, g_evacuation_gateways[g].loc_y);
+                    }
+                city_missing += check_reach(seed, &city_pairs);
+                city_sectors++;
+            }
+    g_exit_edge_mask = 0;
+    g_world_run_seed_override = 0;
+    environment_set_world_offset(0, 0);
     qsort(blob, maps, sizeof(int), cmp_int);
     int blob_median = blob[maps / 2];
     free(blob);
@@ -318,6 +345,8 @@ int main(int argc, char **argv)
            first, last, maps, buildings, rivers, blob_median, residential, spaced, edges, edges_road);
     printf("reach: %u safe zone to exit routes checked, %u with no route, on %u maps\n",
            reach_pairs, reach_missing, reach_maps_bad);
+    printf("city: %u sectors of 3 x 3 cities checked, %u exits on an inner edge, %u of %u safe zone to exit routes missing\n",
+           city_sectors, city_off_edge, city_missing, city_pairs);
     if(g_failures)
     {
         printf("FAIL: %u problems\n", g_failures);
