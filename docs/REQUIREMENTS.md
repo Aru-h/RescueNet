@@ -87,6 +87,24 @@ The current map is one 36 × 36 grid. Real cities (Antakya, Kathmandu) are irreg
 | E4 | Bigger maps in sim mode (later version). Board mode stays one 36 × 36 sector. Sim mode is sized in whole sectors (1 × 1, 2 × 2, 3 × 3), each sector its own cell of 10 teams running today's consensus (it is written for at most 16 teams), with cross-sector hand-off after. Needs: the grid size as a laptop build option, the generator's building and junction limits scaled (they are laptop-only storage, so the board is unaffected), `check-state-hash` still bit-for-bit for one sector, and a fresh evaluation before any claim about larger maps. | | DEFERRED |
 | E3 | Exit tunnels (evacuation gateways). The old dashboard's tunnels used brute-forced paths and caused problems. | Not carried over. Redesign: exits sit where real roads cross the area's edge, derived from the road network, not searched for. | OPEN; old tunnel code excluded |
 
+### 6a. Several sectors and real cities: decisions (20 November 2026)
+
+Order of work: several sectors on the generated cities first, then a real city laid onto them. Raw data is saved and
+checked in `data/real_cities/` (sources, licences, `fetch.py`, the Kathmandu snapshots).
+
+| ID | Decision | Status |
+|---|---|---|
+| R1 | Real maps simulate on 10 m **blocks**: neighbouring real buildings merged into blocks (at most 256 a sector), each block carrying how many real buildings it holds, its worst damage and floors. The map *draws* the real building outlines over the blocks, each with its own damage. A 5 m simulation grid is a separate, later project (the grid size is used 329 times in 32 files; speeds, stamina, search radius and distances are in cells; the AI model's inputs are in cells; the board would grow 4x per grid table). | DECIDED |
+| R2 | The first real sector is a middle-of-the-road one: density near the median, damage enough to keep 10 teams busy but not beyond them and the 20 incident slots. Show 2-3 candidates with numbers and pictures before building. | DECIDED |
+| R3 | Antakya damage: Liu et al. hand labels say *whether* a building is damaged, their SAR estimate *how badly*; Copernicus EMSR648 is a cross-check only. | DECIDED |
+| R4 | Keep 20 incident slots per sector; the page says a run is a sample of the real damage. | DECIDED |
+| R5 | Kathmandu is replaced by the best-*documented* earthquake (outlines from before, damage per building, a documented team timeline, an open licence); research pass under way. The UNOSAT Sankhu map (27 Apr 2015, 300 structures graded) was checked: useful damage grades but a PDF only, CC BY-NC-SA 3.0, preliminary, and outside the documented city sectors. | RESEARCH |
+| R6 | Sectors are independent cells of 10 teams (as INSARAG sectors ran); teams crossing sectors is a later project. | DECIDED |
+| R7 | 3 x 3 sectors. Teams arriving at their documented times (Antakya: Turkish teams from about tick 70, first international teams about tick 2,200, 45 international teams in Hatay's cell; sources in the doc "RescueNet — Türkiye 2023 reconstruction research") needs teams that join mid-run and a rule for how many of the region's teams worked in our ~1 km2; at most 10 a sector in today's core. | PARKED (research kept) |
+| R8 | Recorded several-sector runs first, live after (pause, speed, overrides and stop assume one simulator today). | DECIDED |
+| R9 | The city view (all sectors, click into one) and how sectors plan together: designed once several sectors run; a mockup first. | NEXT |
+| R10 | Before the importer: a fit check that lays a real area onto the 3 x 3 grid and reports per sector the buildings and blocks against 256, whether the roads pass the generator's checks, and the damage against 10 teams and 20 slots (no simulator change). | NEXT |
+
 ## 7. Platform
 
 | ID | Requirement | Status |
