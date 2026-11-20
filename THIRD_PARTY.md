@@ -39,6 +39,19 @@ it, what it is used for, and its license.
 | PyTorch | PyTorch project | `pip install torch` | Training the fault-prediction model (development machine only; the board runs the project's own C forward pass) | BSD-3-Clause |
 | Playwright | Microsoft | `pip install -r laptop/tools/requirements-dashboard-dev.txt` | Browser end-to-end test of the sim page, `make check-sim-e2e` (development only) | Apache-2.0 |
 
+## Data (real-city scenarios, laptop only, not yet used by the simulator)
+
+Listed in full, with URLs, sizes and checksums, in [`data/real_cities/sources.json`](data/real_cities/sources.json).
+Only the two snapshots under `data/real_cities/snapshots/` are in this repository; the rest is downloaded by
+`data/real_cities/fetch.py`.
+
+| Data | Rights holder | How to obtain | Used for | License |
+|---|---|---|---|---|
+| Kathmandu buildings (snapshot of 1 November 2026, `data/real_cities/snapshots/`) | © OpenStreetMap contributors | Included; https://www.openstreetmap.org/copyright | Kathmandu building footprints | ODbL 1.0 |
+| Copernicus EMS EMSR125 (Kathmandu) and EMSR648 (Antakya) damage grading | © European Union, Copernicus Emergency Management Service | Points snapshot included; the rest via `fetch.py` | Damage | Free reproduction and adaptation with credit |
+| 2023 Türkiye building damage data (Liu et al., doi:10.5281/zenodo.18437501) | The authors | Via `fetch.py` (not included) | Antakya damage per building | CC BY 4.0 |
+| Global ML Building Footprints (release 2026-02-03) | Microsoft | Via `fetch.py` (not included) | Antakya building footprints | ODbL 1.0 |
+
 ## Rights statement
 
 The entrants have confirmed the rights to use each component listed above
