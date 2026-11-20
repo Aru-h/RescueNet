@@ -1,0 +1,519 @@
+{
+ "zone": {
+  "lonlat_bbox": [
+   36.12548713309057,
+   36.18643230581644,
+   36.1786047,
+   36.2310992
+  ],
+  "utm_origin": [
+   241505.02195797267,
+   4008316.8066275404
+  ],
+  "grid": [
+   14,
+   15
+  ],
+  "squares_kept": 148,
+  "squares_dropped_partial": 62
+ },
+ "thresholds": {
+  "road_rule": "hybrid",
+  "overlap_frac": 0.25,
+  "cell_cover": 0.3,
+  "urban_min_footprints": 100,
+  "orphan_radius": 3,
+  "access_dist": 2,
+  "near_largest": 90,
+  "near_loose": 2,
+  "near_2x2": 25,
+  "min_damaged_blocks": 10,
+  "max_block": 8
+ },
+ "match": {
+  "hand_polygons_in_zone": 16568,
+  "hand_unmatched_25pct": 2433,
+  "hand_unmatched_25pct_share": 0.1468,
+  "hand_no_overlap_at_all": 945,
+  "hand_no_overlap_at_all_share": 0.057,
+  "hand_unmatched_by_sar_level": {
+   "0": 17,
+   "1": 311,
+   "2": 257,
+   "3": 1372,
+   "4": 476
+  },
+  "hand_all_by_sar_level": {
+   "0": 102,
+   "1": 1565,
+   "2": 1881,
+   "3": 9536,
+   "4": 3484
+  },
+  "sar_polygons_in_zone": 22408,
+  "sar_unmatched_25pct": 3476,
+  "sar_unmatched_25pct_share": 0.1551,
+  "sar_no_overlap_at_all": 1297,
+  "sar_unmatched_by_level": {
+   "1": 849,
+   "2": 377,
+   "3": 1707,
+   "4": 543
+  },
+  "sar_all_by_level": {
+   "1": 3543,
+   "2": 2752,
+   "3": 12018,
+   "4": 4095
+  },
+  "ms_footprints_in_zone": 23057,
+  "ms_damaged_in_zone": 13832,
+  "ms_without_sar_polygon_in_zone": 4765,
+  "ms_damaged_without_sar_in_zone": 98,
+  "ms_damaged_with_sar_level1_in_zone": 1155,
+  "ms_not_damaged_but_sar_severe_in_zone": 500,
+  "ms_not_damaged_but_sar_moderate_in_zone": 2030,
+  "ms_sar_level_counts_in_zone": {
+   "0": 4765,
+   "1": 2462,
+   "2": 2355,
+   "3": 10036,
+   "4": 3439
+  },
+  "hand_polygons_matching_2plus_ms": 1828
+ },
+ "counts": {
+  "squares": 148,
+  "urban": 99,
+  "footprints": 23057,
+  "sar_outlines": 22408,
+  "hand_polygons": 16568,
+  "blocks_total": 19321,
+  "footprints_lost_total": 13,
+  "footprints_reassigned_to_nearby_block": 3681,
+  "footprint_vs_sar_corr": 0.948,
+  "footprints_vs_sar_ratio": 1.029
+ },
+ "urban_distributions": {
+  "footprints": {
+   "median": 167.0,
+   "p90": 325.20000000000005,
+   "max": 747.0,
+   "min": 100.0,
+   "mean": 204.3
+  },
+  "sar_outlines": {
+   "median": 168.0,
+   "p90": 334.4000000000002,
+   "max": 874.0,
+   "min": 0.0,
+   "mean": 203.4
+  },
+  "blocks": {
+   "median": 158.0,
+   "p90": 205.0,
+   "max": 251.0,
+   "min": 84.0,
+   "mean": 159.3
+  },
+  "damaged_blocks": {
+   "median": 83.0,
+   "p90": 140.0,
+   "max": 207.0,
+   "min": 0.0,
+   "mean": 82.9
+  },
+  "heavy_blocks": {
+   "median": 68.0,
+   "p90": 120.40000000000003,
+   "max": 202.0,
+   "min": 0.0,
+   "mean": 68.4
+  },
+  "severe_blocks": {
+   "median": 19.0,
+   "p90": 40.80000000000001,
+   "max": 95.0,
+   "min": 0.0,
+   "mean": 21.1
+  },
+  "damaged_footprints": {
+   "median": 121.0,
+   "p90": 232.2,
+   "max": 484.0,
+   "min": 0.0,
+   "mean": 125.2
+  },
+  "road_cells": {
+   "median": 416.0,
+   "p90": 477.40000000000003,
+   "max": 572.0,
+   "min": 182.0,
+   "mean": 400.9
+  },
+  "access_pct": {
+   "median": 97.4,
+   "p90": 99.6,
+   "max": 100.0,
+   "min": 70.2,
+   "mean": 95.5
+  },
+  "water_cells": {
+   "median": 0.0,
+   "p90": 0.0,
+   "max": 168.0,
+   "min": 0.0,
+   "mean": 6.1
+  }
+ },
+ "all_distributions": {
+  "footprints": {
+   "median": 131.5,
+   "p90": 266.2000000000004,
+   "max": 747.0,
+   "min": 0.0,
+   "mean": 155.8
+  },
+  "blocks": {
+   "median": 138.5,
+   "p90": 196.90000000000003,
+   "max": 251.0,
+   "min": 0.0,
+   "mean": 130.5
+  },
+  "damaged_blocks": {
+   "median": 60.0,
+   "p90": 128.90000000000003,
+   "max": 207.0,
+   "min": 0.0,
+   "mean": 63.3
+  }
+ },
+ "over_256_all": 0,
+ "over_256_urban": 0,
+ "roads": {
+  "pass_all": 16,
+  "pass_urban": 11,
+  "near_urban": 24,
+  "fail_reasons_all": {
+   "more than 20 % in 2x2 blocks": 111,
+   "largest piece < 95 %": 49,
+   "loose piece of 1-2 cells": 44
+  },
+  "fail_reasons_urban": {
+   "more than 20 % in 2x2 blocks": 77,
+   "largest piece < 95 %": 23,
+   "loose piece of 1-2 cells": 33
+  },
+  "only_loose_fail_all": 4,
+  "loose_pieces_urban_total": 37,
+  "loose_at_edge_urban_total": 37,
+  "no_roads_all": 2,
+  "blob_pct_urban": {
+   "median": 30.0,
+   "p90": 45.0,
+   "max": 53.0,
+   "min": 8.0,
+   "mean": 29.9
+  },
+  "largest_pct_urban": {
+   "median": 98.3,
+   "p90": 100.0,
+   "max": 100.0,
+   "min": 73.0,
+   "mean": 95.9
+  },
+  "loose_urban": {
+   "median": 0.0,
+   "p90": 1.0,
+   "max": 2.0,
+   "min": 0.0,
+   "mean": 0.4
+  }
+ },
+ "medians_urban": {
+  "footprints": 167.0,
+  "damaged_blocks": 83.0
+ },
+ "copernicus": {
+  "total_by_grade": {
+   "No visible damage": 3295,
+   "Possibly damaged": 114,
+   "Damaged": 212,
+   "Destroyed": 68
+  },
+  "footprint_hand_damaged_share_by_cems_grade": {
+   "No visible damage": {
+    "footprints": 14655,
+    "hand_damaged": 8781,
+    "share": 0.599
+   },
+   "Damaged": {
+    "footprints": 1076,
+    "hand_damaged": 876,
+    "share": 0.814
+   },
+   "Possibly damaged": {
+    "footprints": 313,
+    "hand_damaged": 229,
+    "share": 0.732
+   },
+   "Destroyed": {
+    "footprints": 126,
+    "hand_damaged": 116,
+    "share": 0.921
+   }
+  },
+  "squares_touching_any_cems_polygon": 144
+ },
+ "candidates": [
+  {
+   "rank": 1,
+   "score": 0.126,
+   "square": {
+    "id": "c8_r10",
+    "sx": 8,
+    "sy": 10,
+    "footprints": 148,
+    "sar_outlines": 158,
+    "hand_polygons": 127,
+    "damaged_footprints": 118,
+    "fp_sar_none": 3,
+    "fp_sar1": 14,
+    "fp_sar2": 21,
+    "fp_sar3": 73,
+    "fp_sar4": 37,
+    "dmg_slight": 27,
+    "dmg_moderate": 59,
+    "dmg_severe": 32,
+    "dmg_hand_only": 0,
+    "building_cells": 565,
+    "blocks": 157,
+    "over_256": false,
+    "damaged_blocks": 82,
+    "heavy_blocks": 61,
+    "severe_blocks": 24,
+    "footprints_lost": 0,
+    "road_cells": 303,
+    "largest_road_pct": 97.0,
+    "loose_pieces": 0,
+    "loose_at_edge": 0,
+    "blob_pct": 11,
+    "blob_pct_exact": 11.9,
+    "pass_conn": true,
+    "pass_loose": true,
+    "pass_blob": true,
+    "roads_pass": true,
+    "access_pct": 94.3,
+    "water_cells": 0,
+    "cems_no_damage": 15,
+    "cems_possibly": 2,
+    "cems_damaged": 4,
+    "cems_destroyed": 0,
+    "urban": true
+   },
+   "window_pass": 2,
+   "window_totals": {
+    "footprints": 999,
+    "damaged_footprints": 786,
+    "blocks": 1135,
+    "damaged_blocks": 589,
+    "squares_over_256": 0,
+    "squares_roads_pass": 2
+   }
+  },
+  {
+   "rank": 2,
+   "score": 0.192,
+   "square": {
+    "id": "c6_r5",
+    "sx": 6,
+    "sy": 5,
+    "footprints": 179,
+    "sar_outlines": 177,
+    "hand_polygons": 172,
+    "damaged_footprints": 164,
+    "fp_sar_none": 11,
+    "fp_sar1": 14,
+    "fp_sar2": 21,
+    "fp_sar3": 79,
+    "fp_sar4": 54,
+    "dmg_slight": 32,
+    "dmg_moderate": 78,
+    "dmg_severe": 54,
+    "dmg_hand_only": 0,
+    "building_cells": 511,
+    "blocks": 141,
+    "over_256": false,
+    "damaged_blocks": 93,
+    "heavy_blocks": 82,
+    "severe_blocks": 38,
+    "footprints_lost": 0,
+    "road_cells": 299,
+    "largest_road_pct": 96.0,
+    "loose_pieces": 0,
+    "loose_at_edge": 0,
+    "blob_pct": 16,
+    "blob_pct_exact": 16.7,
+    "pass_conn": true,
+    "pass_loose": true,
+    "pass_blob": true,
+    "roads_pass": true,
+    "access_pct": 92.2,
+    "water_cells": 0,
+    "cems_no_damage": 15,
+    "cems_possibly": 0,
+    "cems_damaged": 5,
+    "cems_destroyed": 0,
+    "urban": true
+   },
+   "window_pass": 2,
+   "window_totals": {
+    "footprints": 1614,
+    "damaged_footprints": 1366,
+    "blocks": 1447,
+    "damaged_blocks": 899,
+    "squares_over_256": 0,
+    "squares_roads_pass": 2
+   }
+  },
+  {
+   "rank": 3,
+   "score": 0.496,
+   "square": {
+    "id": "c2_r9",
+    "sx": 2,
+    "sy": 9,
+    "footprints": 184,
+    "sar_outlines": 206,
+    "hand_polygons": 155,
+    "damaged_footprints": 135,
+    "fp_sar_none": 8,
+    "fp_sar1": 12,
+    "fp_sar2": 15,
+    "fp_sar3": 103,
+    "fp_sar4": 46,
+    "dmg_slight": 21,
+    "dmg_moderate": 77,
+    "dmg_severe": 37,
+    "dmg_hand_only": 0,
+    "building_cells": 409,
+    "blocks": 164,
+    "over_256": false,
+    "damaged_blocks": 95,
+    "heavy_blocks": 83,
+    "severe_blocks": 30,
+    "footprints_lost": 0,
+    "road_cells": 394,
+    "largest_road_pct": 99.5,
+    "loose_pieces": 1,
+    "loose_at_edge": 1,
+    "blob_pct": 16,
+    "blob_pct_exact": 16.5,
+    "pass_conn": true,
+    "pass_loose": false,
+    "pass_blob": true,
+    "roads_pass": false,
+    "access_pct": 100.0,
+    "water_cells": 0,
+    "cems_no_damage": 26,
+    "cems_possibly": 0,
+    "cems_damaged": 1,
+    "cems_destroyed": 0,
+    "urban": true
+   },
+   "window_pass": 2,
+   "window_totals": {
+    "footprints": 1676,
+    "damaged_footprints": 1262,
+    "blocks": 1432,
+    "damaged_blocks": 879,
+    "squares_over_256": 0,
+    "squares_roads_pass": 2
+   }
+  }
+ ],
+ "top10_ranked": [
+  {
+   "id": "c8_r10",
+   "score": 0.126,
+   "footprints": 148,
+   "damaged_blocks": 82,
+   "blocks": 157,
+   "roads_pass": true
+  },
+  {
+   "id": "c6_r5",
+   "score": 0.192,
+   "footprints": 179,
+   "damaged_blocks": 93,
+   "blocks": 141,
+   "roads_pass": true
+  },
+  {
+   "id": "c7_r8",
+   "score": 0.289,
+   "footprints": 151,
+   "damaged_blocks": 99,
+   "blocks": 181,
+   "roads_pass": true
+  },
+  {
+   "id": "c4_r6",
+   "score": 0.316,
+   "footprints": 166,
+   "damaged_blocks": 78,
+   "blocks": 141,
+   "roads_pass": false
+  },
+  {
+   "id": "c5_r5",
+   "score": 0.385,
+   "footprints": 189,
+   "damaged_blocks": 104,
+   "blocks": 158,
+   "roads_pass": true
+  },
+  {
+   "id": "c7_r9",
+   "score": 0.454,
+   "footprints": 157,
+   "damaged_blocks": 95,
+   "blocks": 174,
+   "roads_pass": false
+  },
+  {
+   "id": "c2_r9",
+   "score": 0.496,
+   "footprints": 184,
+   "damaged_blocks": 95,
+   "blocks": 164,
+   "roads_pass": false
+  },
+  {
+   "id": "c7_r7",
+   "score": 0.503,
+   "footprints": 167,
+   "damaged_blocks": 104,
+   "blocks": 170,
+   "roads_pass": false
+  },
+  {
+   "id": "c8_r6",
+   "score": 0.557,
+   "footprints": 174,
+   "damaged_blocks": 105,
+   "blocks": 178,
+   "roads_pass": false
+  },
+  {
+   "id": "c4_r4",
+   "score": 0.568,
+   "footprints": 204,
+   "damaged_blocks": 91,
+   "blocks": 183,
+   "roads_pass": false
+  }
+ ],
+ "eligible_candidates": 25
+}
