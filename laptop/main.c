@@ -343,6 +343,16 @@ int main(int argc, char **argv)
             continue;
         }
 
+        /* One sector of a several-sector city (laptop/tools/city_run.py): the map and earthquake stay on the city seed
+         * (the positional seed), the run's teams, incidents, faults, exits and consensus use this seed instead, so the
+         * sectors of one city do not repeat each other. */
+        if(strncmp(argv[i], "--sector-seed=", 14) == 0)
+        {
+            unsigned long s = strtoul(argv[i] + 14, NULL, 10);
+            g_world_run_seed_override = (uint32_t)s;
+            continue;
+        }
+
         if(strncmp(argv[i], "--vbus-loss=", 12) == 0)
         {
 #if VIRTUAL_BUS_ENABLED

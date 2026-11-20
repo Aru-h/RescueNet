@@ -1837,7 +1837,7 @@ void initialize_evacuation_teams(void)
      * this still needs to run once per world/seed to seed the RNG
      * stream create_evacuee_offboard_incident() draws evac_capacity
      * from, same as every other STREAM_* seeded at world init. */
-    random_seed_stream(STREAM_EVACUATION_TEAMS, derive_seed(g_world_seed, STREAM_EVACUATION_TEAMS));
+    random_seed_stream(STREAM_EVACUATION_TEAMS, derive_seed(world_run_seed(), STREAM_EVACUATION_TEAMS));
 }
 
 static uint8_t find_best_gateway(const SafeZone_t *safezone) //incident

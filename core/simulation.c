@@ -42,15 +42,20 @@ void generate_world(uint32_t seed)   //simulation
     g_sim_step_tick = 0;   /* sim_tick() advances this; keep it sane for
                               harnesses that call allocate_all_incidents()
                               directly without going through sim_tick() */
+    /* The map and the earthquake come from the world seed; everything that happens in the run from the run seed, which
+       is the same seed unless this is one sector of a several-sector city (world_run_seed(), mission_state.h). */
+    const uint32_t run_seed = world_run_seed();
     random_seed_all(seed);
     generate_environment(seed);
+    if(run_seed != seed)
+        random_seed_all(run_seed);
     initialize_incidents();
-    generate_safe_zones(seed);
+    generate_safe_zones(run_seed);
     for(int i = 0; i < MAX_SAFE_ZONES; i++)
     {
         g_safezone_evacuation_active[i] = 0;
     }
-    initialize_evacuation_gateways(seed);
+    initialize_evacuation_gateways(run_seed);
     environment_apply_earthquake(seed);
     environment_validate_hazard_reachability();
     /* Per-seed reset of search-zone coverage / cycle / reclaim state.
@@ -60,9 +65,9 @@ void generate_world(uint32_t seed)   //simulation
      * and g_cell_last_covered_tick[][] still in place. */
     search_zones_init();
     initialize_grid();
-    generate_teams(seed);
+    generate_teams(run_seed);
     initialize_evacuation_teams();
-    fault_injector_init(seed);
+    fault_injector_init(run_seed);
     probe_reset();
     road_knowledge_reset();
     watchdog_init();
@@ -71,7 +76,7 @@ void generate_world(uint32_t seed)   //simulation
     recovery_manager_init();
     fault_comms_init();
 #if VIRTUAL_BUS_ENABLED
-    consensus_init(seed);
+    consensus_init(run_seed);
 #endif
     fault_predictor_features_init();
 

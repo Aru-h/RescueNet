@@ -22,5 +22,6 @@ SimRole_t g_sim_role = SIM_ROLE_STANDALONE;
  * the event belongs to. Maintained by sim_tick() and simulation_step(). */
 uint32_t g_sim_step_tick = 0;
 uint32_t g_world_seed = 1;
+uint32_t g_world_run_seed_override = 0;
 CBBAAgentState_t g_cbba_agent_state[NUM_TEAMS];
 MissionExecutionTwin_t g_mission_execution_twin[NUM_TEAMS];

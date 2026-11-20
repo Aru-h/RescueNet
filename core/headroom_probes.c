@@ -40,7 +40,7 @@ static uint32_t s_urg_tick[NUM_INCIDENTS];
 
 uint32_t probe_hash(uint32_t tick, uint32_t a, uint32_t salt)
 {
-    uint32_t v = g_world_seed ^ (tick * 2654435761u) ^ ((a + 1u) * 40503u * 65537u) ^ ((salt + 7u) * 2246822519u);
+    uint32_t v = world_run_seed() ^ (tick * 2654435761u) ^ ((a + 1u) * 40503u * 65537u) ^ ((salt + 7u) * 2246822519u);
 
     v ^= v >> 15;
     v *= 2246822519u;

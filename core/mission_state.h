@@ -567,6 +567,11 @@ extern uint8_t g_safezone_evacuation_active[MAX_SAFE_ZONES];
 extern uint32_t g_current_tick;
 extern uint32_t g_sim_step_tick;   /* see mission_state.c - event-logging cycle */
 extern uint32_t g_world_seed;
+/* A sector of a several-sector city (laptop only): its map and earthquake come from the city seed (g_world_seed), its
+   run (teams, incidents, injected faults, exits, consensus) from this seed, so the sectors do not repeat each other.
+   0, the default and the only value the board ever has, means the run uses the world seed as before. */
+extern uint32_t g_world_run_seed_override;
+static inline uint32_t world_run_seed(void) { return g_world_run_seed_override ? g_world_run_seed_override : g_world_seed; }
 extern CBBAAgentState_t g_cbba_agent_state[NUM_TEAMS];
 extern MissionExecutionTwin_t g_mission_execution_twin[NUM_TEAMS];
 #endif
