@@ -125,6 +125,11 @@ static uint8_t g_river_mask[GRID_WIDTH][GRID_HEIGHT];
 static int32_t g_world_x = 0;
 static int32_t g_world_y = 0;
 
+/* A real place's map in use instead of the generator, or NULL (environment.h, EnvironmentMap_t). */
+static const EnvironmentMap_t *g_map = NULL;
+void environment_use_map(const EnvironmentMap_t *map) { g_map = map; }
+const EnvironmentMap_t *environment_map(void) { return g_map; }
+
 static uint8_t clamp_u8(int value, uint8_t min, uint8_t max)
 {
     if(value < min)
@@ -1535,6 +1540,8 @@ static void place_building_rect(int x, int y, int w, int h)
         root->district == DISTRICT_RESIDENTIAL ? 1 + (area / 5) :
         root->district == DISTRICT_MIXED_USE ? 3 + (area / 5) :
         root->district == DISTRICT_EDUCATION ? 3 + (area / 6) : 2);
+    if(g_map != NULL)
+        building->floors = g_map->buildings[id].floors;
     building->height_m = clamp_u8(8 + (building->floors * 4), 8, 90);
     building->occupancy = clamp_u8(
         area * (root->district == DISTRICT_RESIDENTIAL ? 8 :
@@ -1655,6 +1662,61 @@ static void mark_safe_zone_candidate(int x, int y)
     g_environment[x][y].safe_zone_candidate = 1;
 }
 
+/* Stages 1 to 6 from a real map instead of the generator. What the map does not know is even and neutral: flat ground,
+   average soil, every zone residential, and every building a home (an apartment block from 6 cells up). */
+static void stage_load_map(void)
+{
+    for(int x = 0; x < GRID_WIDTH; x++)
+        for(int y = 0; y < GRID_HEIGHT; y++)
+        {
+            EnvironmentCell_t *cell = &g_environment[x][y];
+            cell->terrain_elevation = 50;
+            cell->soil_condition = 60;
+            if(g_map->water[x][y])
+                mark_water_cell(x, y);
+        }
+    for(uint16_t i = 0; i < NUM_DISTRICT_TYPES; i++)
+        assign_anchor(DISTRICT_RESIDENTIAL, g_map->zone_x[i], g_map->zone_y[i]);
+    for(int x = 0; x < GRID_WIDTH; x++)
+        for(int y = 0; y < GRID_HEIGHT; y++)
+        {
+            EnvironmentCell_t *cell = &g_environment[x][y];
+            cell->district_id = g_map->zone[x][y];
+            if(!g_map->water[x][y])
+            {
+                cell->district = DISTRICT_RESIDENTIAL;
+                cell->base_safety = district_base_safety(DISTRICT_RESIDENTIAL);
+                g_environment_summary.district_count[DISTRICT_RESIDENTIAL]++;
+            }
+            if(g_map->road[x][y])
+            {
+                paint_road_cell(x, y, g_map->road[x][y], next_road_id(), g_map->water[x][y]);
+                g_environment_summary.road_cell_count++;
+            }
+        }
+    g_environment_summary.connected_districts = (uint8_t)g_environment_summary.district_total;
+
+    for(uint16_t i = 0; i < g_map->building_count; i++)
+        place_building_rect(g_map->buildings[i].x, g_map->buildings[i].y, g_map->buildings[i].w, g_map->buildings[i].h);
+
+    /* how built-up it is around each cell (the radio model weakens links by it): the real share, not a district's */
+    for(int x = 0; x < GRID_WIDTH; x++)
+        for(int y = 0; y < GRID_HEIGHT; y++)
+        {
+            int built = 0, all = 0;
+            for(int dx = -2; dx <= 2; dx++)
+                for(int dy = -2; dy <= 2; dy++)
+                    if(in_bounds(x + dx, y + dy))
+                    {
+                        all++;
+                        built += g_environment[x + dx][y + dy].building_id != ENV_NO_BUILDING;
+                    }
+            g_environment[x][y].district_density = (uint8_t)(built * 100 / all);
+            if(g_map->assembly[x][y])
+                mark_safe_zone_candidate(x, y);
+        }
+}
+
 /* Diagnostic: per-seed count of worlds where the 3 evacuation gateways did
  * NOT resolve to 3 distinct valid cells (the pre-fix bug collapsed all 3
  * onto the single best-scoring border cell). Process-cumulative; the P1
@@ -1698,7 +1760,7 @@ static void stage_generate_infrastructure(void)
                     mark_safe_zone_candidate(x, y);
             }
 
-            if(cell->bridge)
+            if(cell->bridge && g_map == NULL)
                 mark_safe_zone_candidate(x, y);
         }
     }
@@ -1977,6 +2039,8 @@ static void carve_repair_to_nearest_road(int x, int y, const uint8_t reachable[G
     GridPoint_t best = start;
     int best_dist = INT_MAX;
 
+    if(g_map != NULL)
+        return;   /* a real map keeps its real streets */
     g_diag_carve_repair_count++;
 
     for(int cx = 0; cx < GRID_WIDTH; cx++)
@@ -2238,10 +2302,15 @@ void generate_environment(uint32_t seed)
     g_world_x = g_next_world_x;
     g_world_y = g_next_world_y;
 
-    stage_generate_terrain();
-    stage_generate_districts();
-    stage_generate_roads();
-    stage_generate_buildings();
+    if(g_map != NULL)
+        stage_load_map();
+    else
+    {
+        stage_generate_terrain();
+        stage_generate_districts();
+        stage_generate_roads();
+        stage_generate_buildings();
+    }
     stage_generate_infrastructure();
     stage_validate_and_build_navigation();
 
@@ -2292,6 +2361,8 @@ static void apply_building_damage(void)
             building->seismic_vulnerability,
             building->height_m / 3);
 
+        if(g_map != NULL)
+            damage = g_map->buildings[i].damage;   /* what the damage survey found */
         building->damage_state = damage;
 
         if(damage >= ENV_DAMAGE_MINOR)
@@ -2346,6 +2417,8 @@ static void apply_road_damage(void)
                 road_quality(cell->road_class),
                 cell->bridge ? 18 : 0,
                 0);
+            if(g_map != NULL)
+                cell->road_damage = g_map->blocked[x][y] ? ENV_DAMAGE_SEVERE : ENV_DAMAGE_NONE;
 
             if(cell->road_damage >= ENV_DAMAGE_SEVERE &&
                !cell->safe_zone_candidate &&
@@ -2395,6 +2468,8 @@ static void apply_infrastructure_damage(void)
                 quality,
                 cell->bridge ? 22 : 0,
                 0);
+            if(g_map != NULL)
+                cell->infrastructure_damage = ENV_DAMAGE_NONE;   /* not surveyed */
 
             if(cell->infrastructure_damage >= ENV_DAMAGE_MINOR)
                 g_environment_summary.damaged_infrastructure_count++;
@@ -2420,6 +2495,12 @@ void environment_apply_earthquake(uint32_t seed)
         (int16_t)((int32_t)random_range_stream(STREAM_ENVIRONMENT, GRID_HEIGHT / 5, (GRID_HEIGHT * 4) / 5) - g_world_y);
     g_environment_summary.earthquake_intensity =
         (uint8_t)random_range_stream(STREAM_ENVIRONMENT, 64, 90);
+    if(g_map != NULL)
+    {
+        g_environment_summary.earthquake_epicenter_x = g_map->epicenter_x;
+        g_environment_summary.earthquake_epicenter_y = g_map->epicenter_y;
+        g_environment_summary.earthquake_intensity = g_map->magnitude_x10;
+    }
 
     apply_building_damage();
     apply_road_damage();
@@ -3060,7 +3141,10 @@ static void apply_aftershocks(uint32_t tick)
         if(deterministic_percent_roll(tick, building->building_id, building->damage_state, 37) >= probability)
             continue;
 
-        building->damage_state = ENV_DAMAGE_DESTROYED;
+        /* On a real map this only opens a worksite at a building the survey found damaged. Its damage stays as surveyed:
+           the survey was made afterwards, so another collapse on top would count the damage twice. */
+        if(g_map == NULL)
+            building->damage_state = ENV_DAMAGE_DESTROYED;
         building->hazard_flags &= (uint8_t)~ENV_HAZARD_COLLAPSE_RISK;
         building->spawned_incident_mask |= ENV_INCIDENT_BIT(INCIDENT_STRUCTURAL_COLLAPSE);
 

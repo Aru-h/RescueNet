@@ -9,6 +9,7 @@
 <script src="/static/shared/rn-sky.js"></script>
 <script src="/static/shared/rn-notation.js"></script>
 <script src="/static/shared/rn-context.js"></script>
+<script src="/static/shared/rn-place.js"></script>
 <style>
 /* Choose a run to replay. The same dark surface as the landing page's connect screens (RNSky's --deep colours), so it
    drifts with the visitor's clock like every other page. Featured runs first, then every run this app has saved. */
@@ -152,6 +153,7 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
   /* runs we chose to show first: matched by file name, with a title and one line of why. `kind` orders them: real cities
      (reconstructions of real earthquakes) before simulated ones, and the first of all leads the page at full width. */
   var FEATURED = [
+    { match: /^antakya_/, kind: 'city', title: 'Antakya, February 2023', blurb: 'One 360 m square of central Antakya, rebuilt from the real streets, buildings and damage. The rescue is simulated: ten teams, twelve hours, up to 20 worksites at a time.', credit: 'Damage: Liu et al., CC BY 4.0. Buildings: Microsoft, ODbL. Streets: © OpenStreetMap contributors, ODbL' },
     { match: /^demo_/, kind: 'sim', title: 'Demo mission', blurb: 'Ten teams through twelve hours of breaking equipment and failing radios, in a city split by a river. The run we show first.' }
   ];
   var PROFILES = { none: 'No faults', mobility: 'Mobility faults', communication: 'Radio faults', resource: 'Resource faults', combined: 'Mixed faults', random: 'Random faults' };
@@ -165,6 +167,7 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     f.push(PROFILES[r.fault_profile] || (r.fault_profile ? r.fault_profile + ' faults' : 'Faults not recorded'));
     f.push(r.link_loss == null ? '5% radio loss (default)' : Math.round(r.link_loss * 100) + '% radio loss');
     f.push(r.model_loaded === true ? 'AI on' : r.model_loaded === false ? 'AI off' : 'AI not recorded');
+    if (r.map) f.unshift(r.map.title || 'Real place');
     if (r.seed != null) f.push('Seed ' + r.seed);
     if (r.city) f.push('Sector ' + r.city.sector + ' of City ' + r.seed);
     if (r.start_tick) f.push('Continued from ' + clock(r.start_tick));
@@ -191,10 +194,11 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
     var c = colours(), W = pv.width || 36, H = pv.height || 36, small = w < 100, N = RNNotation, lw = small ? .6 : 1;
     /* with surroundings, the run's area is drawn a little smaller so the city around it shows on every side */
-    var margin = pv.context && window.RNContext ? 6 : 0, q = Math.min(w, h) / (Math.max(W, H) + 2 * margin);
+    var place = pv.place || null, margin = place || pv.context && window.RNContext ? 6 : 0, q = Math.min(w, h) / (Math.max(W, H) + 2 * margin);
     var ox = (w - W * q) / 2, oy = (h - H * q) / 2;   /* the run's area sits centred in whatever box it is given */
     x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = c.bg; x.fillRect(0, 0, w, h);
-    if (margin) {   /* the city around the run: the sectors next to it, built by the same generator, faded, not simulated */
+    if (place) RNPlace.around(x, place, q, ox, oy, { ink: c.fg, mute: c.mute });
+    else if (margin) {   /* the city around the run: the sectors next to it, built by the same generator, faded, not simulated */
       if (!pv._ctx) pv._ctx = RNContext.build({ W: W, H: H, seed: (pv.header || {}).seed, roads: pv.roads, water: pv.water, epicentre: pv.env && pv.env.epicenter,
         buildings: (pv.env && pv.env.buildings || []).map(function (b) { var f = N.footprint(b); return { x: f.x, y: f.y, w: f.w, h: f.h, damage: b.damage }; }) }, 36, pv.context);
       RNContext.draw(x, pv._ctx, q, ox, oy, { ink: c.fg, mute: c.mute, view: [0, 0, w, h] }, N);
@@ -202,7 +206,8 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     x.translate(ox, oy);
     /* the river and the streets under the buildings (recordings previewed by older apps have neither) */
     x.fillStyle = '#1d4263'; (pv.water || []).forEach(function (cw) { x.fillRect(cw[0] * q, cw[1] * q, q + .5, q + .5); });
-    if (pv.roads && pv.roads.length) {
+    if (place) RNPlace.streets(x, place, q, c.fg);
+    else if (pv.roads && pv.roads.length) {
       var RD = {}; pv.roads.forEach(function (r) { RD[r[0] + ',' + r[1]] = r[2]; });
       x.strokeStyle = c.fg; x.lineCap = 'round';
       [[1, .2, .26], [2, .28, .4], [3, .36, .56], [4, .48, .78]].forEach(function (k) {
@@ -215,14 +220,15 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
       });
       x.globalAlpha = 1;
     }
-    (pv.env && pv.env.buildings || []).forEach(function (b) {
+    if (place) RNPlace.buildings(x, place, q, null, c.mute, lw);
+    else (pv.env && pv.env.buildings || []).forEach(function (b) {
       var f = N.footprint(b);   /* the recording gives the footprint's centre */
       N.building(x, f.x * q + q * .12, f.y * q + q * .12, f.w * q - q * .24, f.h * q - q * .24, b.damage, c.mute, lw);
     });
     (pv.safezones || []).forEach(function (s) { N.assembly(x, (s.x + .5) * q, (s.y + .5) * q, Math.max(5, q * 1.5), c.teal, c.bg); });
     (pv.teams || []).forEach(function (t) { N.team(x, (t.x + .5) * q, (t.y + .5) * q, Math.max(2.4, q * .9), c.fg); });
     var ep = pv.env && pv.env.epicenter;
-    if (ep && ep.active) N.star(x, (ep.x + .5) * q, (ep.y + .5) * q, Math.max(12, q * 3.4), c.fg);   /* a light edge, so the red star reads over red buildings */
+    if (ep && ep.active && ep.x >= 0 && ep.y >= 0 && ep.x < W && ep.y < H) N.star(x, (ep.x + .5) * q, (ep.y + .5) * q, Math.max(12, q * 3.4), c.fg);   /* a light edge, so the red star reads over red buildings */
     if (margin) { x.strokeStyle = '#38a800'; x.lineWidth = small ? 1 : 2; x.strokeRect(0, 0, W * q, H * q); }   /* the simulated area (Copernicus area of interest) */
   }
   var previews = {}, ahead = [];
@@ -246,13 +252,15 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     var body = document.createElement('div'); body.className = 'body';
     var t = document.createElement('strong'); t.textContent = f.title;
     var p = document.createElement('p'); p.textContent = f.blurb;
-    var fx = document.createElement('div'); fx.className = 'facts mono'; facts(r).forEach(function (s) { var sp = document.createElement('span'); sp.textContent = s; fx.appendChild(sp); });
+    var fx = document.createElement('div'); fx.className = 'facts mono'; facts(r).filter(function (s) { return !r.map || s !== r.map.title; }).forEach(function (s) { var sp = document.createElement('span'); sp.textContent = s; fx.appendChild(sp); });
     var go = document.createElement('span'); go.className = 'go mono'; go.textContent = 'Watch →';
-    body.append(t, p, fx, go); a.append(cv, body); a.addEventListener('click', sampleClick); $('#featured').appendChild(a); preview(r, cv);
+    body.append(t, p, fx);
+    if (f.credit) { var cr = document.createElement('div'); cr.className = 'credit mono'; cr.textContent = f.credit; body.appendChild(cr); }
+    body.append(go); a.append(cv, body); a.addEventListener('click', sampleClick); $('#featured').appendChild(a); preview(r, cv);
   }
   /* a run that is on its way: a picture if there is one, what it will be, and no way in yet */
   /* runs in preparation, shown after the recorded ones in Featured (their maps are static images, credited) */
-  var PLANNED = [{"title": "Antakya, February 2023", "image": "/static/replay/planned-antakya.webp", "alt": "Central Antakya, about 2 km across: each building coloured by its radar damage estimate, red severe, orange moderate, yellow slight, outlined undamaged", "blurb": "Central Antakya with its real damage pattern and the network failures rescue teams reported. The night of 6 February, from 04:17.", "facts": ["Real city", "Real damage", "Starts 04:17"], "credit": "Buildings and damage: Liu et al. (2026), CC BY 4.0", "kind": "city"}, {"title": "Kathmandu, April 2015", "image": "/static/replay/planned-kathmandu.webp", "blurb": "Central Kathmandu after the Gorkha earthquake: damage mapped from satellite images two days later, and the open grounds where people gathered.", "facts": ["Real city", "Real damage", "Starts 11:56"], "kind": "city", "alt": "Central Kathmandu, about 2 km across: about 18,000 buildings from OpenStreetMap; red where Copernicus mapped buildings destroyed two days after the quake, yellow where possibly affected; crimson road barriers and magenta rings where people gathered", "credit": "Buildings: © OpenStreetMap contributors (ODbL). Damage: Copernicus EMS, © European Union"}, {"title": "Radio blackout", "image": null, "blurb": "Every radio drops out for two hours in the middle of the night shift. How far does the plan each team carries go?", "facts": ["Simulated city", "Radio faults"], "kind": "sim"}];
+  var PLANNED = [{"title": "Kathmandu, April 2015", "image": "/static/replay/planned-kathmandu.webp", "blurb": "Central Kathmandu after the Gorkha earthquake: damage mapped from satellite images two days later, and the open grounds where people gathered.", "facts": ["Real city", "Real damage", "Starts 11:56"], "kind": "city", "alt": "Central Kathmandu, about 2 km across: about 18,000 buildings from OpenStreetMap; red where Copernicus mapped buildings destroyed two days after the quake, yellow where possibly affected; crimson road barriers and magenta rings where people gathered", "credit": "Buildings: © OpenStreetMap contributors (ODbL). Damage: Copernicus EMS, © European Union"}, {"title": "Radio blackout", "image": null, "blurb": "Every radio drops out for two hours in the middle of the night shift. How far does the plan each team carries go?", "facts": ["Simulated city", "Radio faults"], "kind": "sim"}];
   function plannedCard(pl) {
     var a = document.createElement('div'); a.className = 'card planned';
     var pic = document.createElement('div'); pic.className = 'pic';

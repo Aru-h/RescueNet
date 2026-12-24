@@ -7,11 +7,14 @@ the data can be found again, exactly as it was when the research was done (1 Nov
 |---|---|
 | `sources.json` | Every source: what it is, its URL, file size, sha256, licence, the credit it requires, the date retrieved, and whether it can be downloaded again |
 | `fetch.py` | Downloads the sources that can be downloaded again (about 660 MB, kept out of the repository) into a cache folder and checks each sha256 |
+| `import_antakya.py` | Turns one 360 m square of Antakya into a sector the simulator can run |
+| `maps/` | The result: `.map` for the simulator (`--map`), `.json` for the page. The `.json` holds data derived from OpenStreetMap and Microsoft footprints, so it stays under ODbL 1.0 |
 | `snapshots/` | The two sources that cannot be downloaded again as they were, kept here compressed |
 
 ```
 python3 data/real_cities/fetch.py            # download what is missing into ~/.cache/rescuenet/real_cities, check all
 python3 data/real_cities/fetch.py --check    # check only
+python3 data/real_cities/import_antakya.py c8_r10   # rebuild maps/antakya_c8_r10.map and .json (needs shapely, pyproj, pyshp, numpy)
 ```
 
 ## The sources

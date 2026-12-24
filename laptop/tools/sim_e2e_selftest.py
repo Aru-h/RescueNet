@@ -612,6 +612,93 @@ def check_city(page, recordings_dir):
     check("stopped" in page.inner_text(".rnl .err").lower() and sorted(os.listdir(recordings_dir)) == before, "Stop ends a city run and leaves no files behind")
 
 
+def check_place(page, recordings_dir):
+    """A real place (data/real_cities/maps): set up, run live, saved, replayed, taken over, and never drawn over another map."""
+    place = json.load(open(os.path.join(TOOLS_DIR, "..", "..", "data", "real_cities", "maps", "antakya_c8_r10.json"), encoding="utf-8"))
+    title = place["title"]
+    page.goto(f"http://{HOST}:{PORT}/landing#connect")
+    page.wait_for_timeout(1200)
+    page.click("#optSim")
+    page.wait_for_timeout(600)
+    page.check("input[name=msPlace][value=antakya_c8_r10]", force=True)
+    page.check("input[name=msLen][value='200']", force=True)
+    page.check("input[name=msSpeed][value='3']", force=True)
+    page.fill("#msSeed", "3")
+    check(not page.is_visible("#msSizeBox") and page.is_visible("#msPlaceNote") and "--map=data/real_cities/maps/antakya_c8_r10.map" in page.inner_text("#msCmd")
+          and "Antakya" in page.inner_text("#msWhat"), "the setup page offers Antakya, one sector, and says what is real and what is simulated")
+    page.click("#msGo")
+    page.wait_for_url("**/sim?*map=antakya_c8_r10*", timeout=20000)
+    dismiss_loader(page)
+    page.wait_for_selector("#brief:not([hidden])", timeout=20000)
+    check(title in page.text_content("#runName") and "Simulated rescue" in page.text_content("#runFacts"), "it starts live on the real map, labelled as a simulated rescue")
+    check(page.evaluate("() => RNSimTest.view().buildings.length") == place["summary"]["blocks"], f"the run has the map's {place['summary']['blocks']} blocks")
+    page.click("#placeCredit")
+    note = page.inner_text("#legendDlg")
+    check(all(s in note for s in place["known"] + place["assumed"]) and "OpenStreetMap" in note and "Liu et al" in note, "the legend lists what is known, what is assumed, and whose data it is")
+    page.click("#legendClose")
+    page.keyboard.press("Space")
+    page.wait_for_function("() => /run=/.test(location.search)", timeout=90000)
+    name = page.evaluate("() => new URLSearchParams(location.search).get('run')")
+    path = os.path.join(recordings_dir, name)
+    check("antakya_c8_r10" in name and os.path.exists(path) and title in page.text_content("#runName"), f"the finished run is saved under the place's name ({name})")
+
+    featured = "antakya_c8_r10_seed3_combined_200ticks.jsonl.gz"
+    shutil.copy(path, os.path.join(recordings_dir, featured))
+    open_sim(page, f"run={featured}&t=100")
+    page.evaluate("() => RNSimTest.setView(false)")
+    page.wait_for_timeout(400)
+    # the pixel at the middle of each large, plain outline must be its surveyed colour (markers may cover a few)
+    hits = page.evaluate("""() => { const P = RNSimTest.place(), L = RNSimTest.layout(), cv = document.getElementById('cv'), x = cv.getContext('2d'), k = cv.width / cv.clientWidth;
+      const want = { severe: [255, 0, 0], moderate: [230, 152, 0], slight: [255, 255, 0] }, out = { all: 0, ok: 0 };
+      P.outlines.forEach(o => { const r = o.rings[0], n = r.length; if (o.damage < 25) return;
+        const cx = r.reduce((s, p) => s + p[0], 0) / n, cy = r.reduce((s, p) => s + p[1], 0) / n, w = Math.max(...r.map(p => p[0])) - Math.min(...r.map(p => p[0])), h = Math.max(...r.map(p => p[1])) - Math.min(...r.map(p => p[1]));
+        if (n > 6 || w < 1 || h < 1 || cx < 1 || cy < 1 || cx > 35 || cy > 35) return;
+        const c = want[o.damage >= 75 ? 'severe' : o.damage >= 50 ? 'moderate' : 'slight'], d = x.getImageData(Math.round((L.ox + cx * L.q) * k), Math.round((L.oy + cy * L.q) * k), 1, 1).data;
+        out.all++; if (Math.abs(d[0] - c[0]) + Math.abs(d[1] - c[1]) + Math.abs(d[2] - c[2]) < 30) out.ok++; });
+      return out; }""")
+    check(hits["all"] >= 30 and hits["ok"] >= hits["all"] * .7, f"the flat map paints the real outlines in their surveyed colours ({hits['ok']} of {hits['all']} centres, the rest under markers)")
+    page.goto(f"http://{HOST}:{PORT}/replay")
+    page.wait_for_selector("#featured .card.lead", timeout=20000)
+    lead = page.inner_text("#featured .card.lead")
+    check("ANTAKYA" in lead.upper() and "simulated" in lead and "OPENSTREETMAP" in lead.upper(), "the run list leads with it, with its credits")
+
+    open_sim(page, f"run={featured}&t=60")
+    before = page.evaluate("() => RNSimTest.view().teams.map(t => [t.x, t.y, t.status])")
+    page.click("#takeover")
+    page.wait_for_function("() => RNSimTest.live() && RNSimTest.live().state !== 'starting' && RNSimTest.view().tick === 60", timeout=60000)
+    check(page.evaluate("() => RNSimTest.view().teams.map(t => [t.x, t.y, t.status])") == before and title in page.text_content("#runName"), "take over continues it on the same map")
+    page.click("#stopBtn")
+    page.wait_for_function("(d) => { const r = new URLSearchParams(location.search).get('run'); return r && r !== d; }", arg=featured, timeout=30000)
+
+    # the same run, recorded on a map that has changed since
+    other = "recording_antakya_other_map.jsonl.gz"
+    with gzip.open(path, "rt") as f, gzip.open(os.path.join(recordings_dir, other), "wt") as g:
+        head = json.loads(f.readline()[len("RECORDING "):])
+        head["map"]["sha"] = "0" * 16
+        g.write("RECORDING " + json.dumps(head) + "\n")
+        g.write(f.read())
+    open_sim(page, f"run={other}&t=60")
+    said = page.evaluate("""async (r) => { const a = await fetch('/api/replay/takeover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recording: r, tick: 60 }) }); return [a.status, (await a.json()).message]; }""", other)
+    check(page.evaluate("() => RNSimTest.place()") is None and page.evaluate("() => RNSimTest.view().buildings.length") == place["summary"]["blocks"] and said[0] == 400 and "map" in said[1],
+          "a run made on an older map is shown with its own blocks only, and cannot be taken over")
+
+
+def check_cut_short(recordings_dir):
+    """Stop ends the simulator at once, maybe in the middle of a line of its dataset: the run's statistics must cope
+    (they used to fail there, and the page said the connection was lost instead of that the run was saved)."""
+    code = """import app, pathlib, sys
+head = 'cycle,team_id,stamina,event_type,recovery_recommendation,fault_active_mask,watchdog_anomaly_detected'
+row, f, n = '12,3,71.5,1,2,0,0', pathlib.Path(sys.argv[1]), 0
+app.CSV_PATH = f
+for cut in range(len(row) + 1):
+    f.write_text(head + chr(10) + row + chr(10) + row[:cut])
+    n += app.parse_csv()['total_rows'] >= 1
+print(n == len(row) + 1)"""
+    r = subprocess.run([sys.executable, "-c", code, os.path.join(recordings_dir, "cut.csv")], cwd=TOOLS_DIR, capture_output=True, text=True,
+                       env=dict(os.environ, SIM_ONLY="1", DASHBOARD_RECORDINGS_DIR=recordings_dir), timeout=60)
+    check(r.stdout.strip().endswith("True"), f"a run stopped in the middle of a line still ends properly {r.stderr.strip()[-160:]}")
+
+
 def check_board_absent(page):
     """/sim?board with no board connected (the SIM_ONLY app): says so, and offers no start."""
     page.goto(f"{BASE}/sim?board")
@@ -717,6 +804,8 @@ def main():
                              ("sending a team", lambda: check_override(page)),
                              ("links", lambda: check_links(page)),
                              ("city of several sectors", lambda: check_city(page, recordings_dir)),
+                             ("a run cut short", lambda: check_cut_short(recordings_dir)),
+                             ("a real place", lambda: check_place(page, recordings_dir)),
                              ("board mode without a board", lambda: check_board_absent(page))):
                 try:
                     fn()

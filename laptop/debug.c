@@ -143,10 +143,13 @@ void debug_emit_static_environment(void)
          * x - w/2 .. x - w/2 + w - 1 (same for y/h). Footprints never
          * share a cell - make check-city-generator. */
         printf("%s{\"id\":%u,\"x\":%d,\"y\":%d,\"w\":%u,\"h\":%u,\"type\":%u,"
-               "\"floors\":%u,\"damage\":%u,\"risk\":%u,\"hazard_flags\":%u}",
+               "\"floors\":%u,\"damage\":%u,\"risk\":%u,\"hazard_flags\":%u",
                first_b ? "" : ",",
                b->building_id, b->loc_x, b->loc_y, b->footprint_width, b->footprint_height,
                b->building_type, b->floors, b->damage_state, b->risk_level, b->hazard_flags);
+        if(environment_map() != NULL)   /* a real place: how many real buildings this block stands for */
+            printf(",\"count\":%u", environment_map()->buildings[i].count);
+        printf("}");
         first_b = 0;
     }
     printf("],\"epicenter\":{\"active\":%u,\"x\":%d,\"y\":%d,\"intensity\":%u},\"gateways\":[",
@@ -165,7 +168,10 @@ void debug_emit_static_environment(void)
                g_evacuation_gateways[i].loc_x,
                g_evacuation_gateways[i].loc_y);
     }
-    printf("]}\n");
+    printf("]");
+    if(environment_map() != NULL)
+        printf(",\"map\":\"%s\"", environment_map()->name);
+    printf("}\n");
     fflush(stdout);
 }
 

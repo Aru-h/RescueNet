@@ -18,6 +18,7 @@ This unified Flask application combines:
 
 import csv
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -66,6 +67,39 @@ if not BINARY.is_absolute():
 # with test runs on every check-sim-e2e invocation.
 RECORDINGS_DIR = Path(os.environ.get("DASHBOARD_RECORDINGS_DIR", str(TOOLS_DIR / "recordings")))
 RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+
+# Real places the simulator can run (data/real_cities/import_antakya.py):
+# <id>.map is what the simulator reads (--map), <id>.json what the page draws.
+MAPS_DIR = PROJECT_DIR / "data" / "real_cities" / "maps"
+_MAP_ID_RE = re.compile(r"^[a-z0-9_-]{1,63}$")
+_MAP_CACHE = {}
+
+
+def _real_map(map_id, sha=None):
+    """{"id", "title", "sha", "path", "place"} of a real map, or None. With
+    `sha` (from a recording's header) only if the map is still the one the
+    recording was made on, so a run is never drawn over another map."""
+    if not isinstance(map_id, str) or not _MAP_ID_RE.match(map_id):
+        return None
+    path = MAPS_DIR / f"{map_id}.map"
+    info = path.with_suffix(".json")
+    try:
+        key = (path.stat().st_mtime_ns, info.stat().st_mtime_ns)
+        if _MAP_CACHE.get(map_id, {}).get("key") != key:
+            place = json.loads(info.read_text(encoding="utf-8"))
+            _MAP_CACHE[map_id] = {"key": key, "id": map_id, "title": place["title"], "path": path, "place": place,
+                                  "sha": hashlib.sha256(path.read_bytes()).hexdigest()[:16]}
+    except (OSError, ValueError, KeyError):
+        return None
+    got = _MAP_CACHE[map_id]
+    return got if sha is None or sha == got["sha"] else None
+
+
+def _header_map(header):
+    """The real map a recording ran on, if it is still here unchanged."""
+    m = (header or {}).get("map")
+    return _real_map(m.get("id"), str(m.get("sha"))) if isinstance(m, dict) else None
+
 _RECORDING_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\.jsonl\.gz$")
 
 # --- Headless / sim-only mode --------------------------------------------
@@ -374,7 +408,7 @@ def _model_loaded():
     return _MODEL_LOADED_CACHE[key]
 
 
-def _recording_filename(seed, fault_profile, link_loss):
+def _recording_filename(seed, fault_profile, link_loss, map_id=None):
     """File name includes seed, profile and link loss (spec) so a
     directory listing is somewhat readable without opening any file;
     the timestamp keeps repeated runs with the same parameters from
@@ -384,7 +418,8 @@ def _recording_filename(seed, fault_profile, link_loss):
     safe_profile = re.sub(r"[^A-Za-z0-9]+", "", str(fault_profile) or "none") or "none"
     loss_str = "default" if link_loss is None else f"{link_loss:g}".replace(".", "p")
     ts = time.strftime("%Y%m%d-%H%M%S")
-    return f"recording_seed{seed}_{safe_profile}_loss{loss_str}_{ts}.jsonl.gz"
+    place = f"{map_id}_" if map_id else ""   # a real place (already checked by _real_map)
+    return f"recording_{place}seed{seed}_{safe_profile}_loss{loss_str}_{ts}.jsonl.gz"
 
 
 class _RecordingWriter:
@@ -398,7 +433,7 @@ class _RecordingWriter:
     """
 
     def __init__(self, seed, fault_profile, ticks, link_loss, start_tick=0, extra=None):
-        self.path = RECORDINGS_DIR / _recording_filename(seed, fault_profile, link_loss)
+        self.path = RECORDINGS_DIR / _recording_filename(seed, fault_profile, link_loss, ((extra or {}).get("map") or {}).get("id"))
         self._fh = gzip.open(self.path, "wt")
         header = {
             "type": "recording_header",
@@ -515,7 +550,11 @@ def api_recording_preview(name):
                     break
     except (OSError, json.JSONDecodeError, EOFError):
         return jsonify({"status": "error", "message": "recording could not be read"}), 500
-    out["context"] = _recording_context(path, out)
+    if isinstance(out["header"].get("map"), dict):   # a real place: its own outlines and surroundings, not generated ones
+        real = _header_map(out["header"])
+        out["context"], out["place"] = None, real["place"] if real else None
+    else:
+        out["context"] = _recording_context(path, out)
     return jsonify({"status": "success", **out})
 
 
@@ -529,7 +568,6 @@ _BINARY_HASH = {}
 def _binary_id():
     """A short fingerprint of the simulator binary (its bytes, so a rebuild that changes nothing keeps the cache). The
     surroundings depend only on the seed and the generator inside the binary. None if the binary is not there."""
-    import hashlib
     try:
         st = BINARY.stat()
         key = (st.st_mtime_ns, st.st_size)
@@ -707,6 +745,16 @@ def api_city_run():
     return jsonify(_city_job_json(job)), 202
 
 
+@app.route("/api/maps/<map_id>")
+def api_map(map_id):
+    """A real place, ready to draw: its outlines, streets, surroundings, and
+    what in it is known, assumed and credited (import_antakya.py)."""
+    got = _real_map(map_id)
+    if got is None:
+        return jsonify({"status": "error", "message": "map not found"}), 404
+    return jsonify(got["place"])
+
+
 @app.route("/api/context/<int:seed>")
 def api_seed_context(seed):
     """The city around a live run's map: the neighbouring sectors the
@@ -817,7 +865,7 @@ def parse_csv(max_points_per_series=400):
                 team = int(row["team_id"])
                 cycle = int(row["cycle"])
                 stamina = float(row["stamina"])
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, TypeError):   # TypeError: a row cut short, as when Stop ends the simulator while it writes
                 continue
 
             stamina_by_team[team].append((cycle, stamina))
@@ -825,7 +873,7 @@ def parse_csv(max_points_per_series=400):
             try:
                 ev = int(row.get("event_type", 0))
                 event_counts[EVENT_NAMES[ev] if ev < len(EVENT_NAMES) else str(ev)] += 1
-            except ValueError:
+            except (ValueError, TypeError):
                 pass
 
             if row.get("watchdog_anomaly_detected") in ("1", "true", "True"):
@@ -845,7 +893,7 @@ def parse_csv(max_points_per_series=400):
             try:
                 if int(fault_mask) != 0:
                     fault_active_ticks += 1
-            except ValueError:
+            except (ValueError, TypeError):
                 pass
 
     stamina_series = {}
@@ -1597,6 +1645,12 @@ def api_run_live():
         if not (0.0 <= link_loss <= 1.0):
             return jsonify({"error": "link_loss must be between 0 and 1"}), 400
 
+    real = None
+    if payload.get("map") is not None:
+        real = _real_map(payload["map"])
+        if real is None:
+            return jsonify({"error": "this app has no such map"}), 400
+
     build_ok, build_log = build_binary()
     if not build_ok:
         def err_stream():
@@ -1609,7 +1663,10 @@ def api_run_live():
         args += ["--fault-profile", fault_profile]
     if link_loss is not None:
         args += [f"--vbus-loss={link_loss}"]
-    return _live_run_response(args, seed, ticks, fault_profile, link_loss)
+    if real:
+        args += [f"--map={real['path']}"]
+    return _live_run_response(args, seed, ticks, fault_profile, link_loss,
+                              extra={"map": {k: real[k] for k in ("id", "title", "sha")}} if real else None)
 
 
 def _override_script_line(cmd, effective_tick, team_id, incident_id):
@@ -1644,8 +1701,9 @@ def _frame_diff(want, got, path=""):
     return None if want == got else path
 
 
-def _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=None):
+def _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=None, extra=None):
     """Runs `args` (a tron --live command line) and streams it as SSE.
+    `extra` goes into the recording's header.
     With `takeover` (see api_replay_takeover) the process starts with
     --fast-forward: nothing is recorded or shown until its first frame,
     which must equal the recording's frame at that tick."""
@@ -1671,7 +1729,7 @@ def _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=Non
         _live_last_tick = 0
         stderr_lines = []
         start = time.time()
-        recorder = None if takeover else _RecordingWriter(seed, fault_profile, ticks, link_loss)
+        recorder = None if takeover else _RecordingWriter(seed, fault_profile, ticks, link_loss, extra=extra)
         fast_forwarding = takeover is not None
         held_lines = []  # static lines that arrive before a takeover is verified
 
@@ -1714,7 +1772,7 @@ def _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=Non
                         recorder = _RecordingWriter(
                             seed, fault_profile, ticks, link_loss,
                             extra={"takeover_from": {"recording": takeover["source"], "tick": takeover["tick"]},
-                                   **({"city": takeover["city"]} if takeover.get("city") else {})})
+                                   **({"city": takeover["city"]} if takeover.get("city") else {}), **(extra or {})})
                         for prefix_line in takeover["prefix_lines"] + held_lines:
                             recorder.write_line(prefix_line)
                         del held_lines[:]
@@ -1780,8 +1838,14 @@ def _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=Non
                     pass
 
         elapsed = time.time() - start
-        diag = parse_diag("\n".join(stderr_lines))
-        telemetry = parse_csv()
+        # The run is over and saved. Its statistics are extra: whatever is wrong with the simulator's side files (cut
+        # short by Stop, or written by two runs at once), the page must still be told that the run ended and where it is.
+        diag, telemetry, history = {}, None, []
+        try:
+            diag = parse_diag("\n".join(stderr_lines))
+            telemetry = parse_csv()
+        except Exception as exc:  # noqa: BLE001
+            print(f"run statistics skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
 
         run_record = {
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1794,7 +1858,10 @@ def _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=Non
             "rest_cycles_sustained_10plus": diag.get("rest_cycles_sustained_10plus", 0),
             "csv_rows": telemetry["total_rows"] if telemetry else 0,
         }
-        history = save_history(run_record)
+        try:
+            history = save_history(run_record)
+        except (OSError, ValueError, AttributeError) as exc:
+            print(f"run history not saved: {exc}", file=sys.stderr)
 
         yield f"data: {json.dumps({'type': 'done', 'diag': diag, 'telemetry': telemetry, 'history': history, 'elapsed_seconds': round(elapsed, 2), 'recording': recorder.path.name if recorder else None})}\n\n"
 
@@ -1881,6 +1948,13 @@ def api_replay_takeover():
             args += city_run.sector_args(city)
         except (KeyError, IndexError, TypeError, ValueError):
             return jsonify({"status": "error", "message": "recording has no usable city block"}), 400
+    extra = None
+    if header.get("map") is not None:   # a real place: only on the very map the recording was made on
+        real = _header_map(header)
+        if real is None:
+            return jsonify({"status": "error", "message": "this recording was made on a map that this app does not have, or that has changed since"}), 400
+        args.append(f"--map={real['path']}")
+        extra = {"map": header["map"]}
     script_file = None
     if script:
         script_file = tempfile.NamedTemporaryFile("w", suffix=".ovr", delete=False)
@@ -1899,7 +1973,7 @@ def api_replay_takeover():
         # Read by the simulator once at start-up; deleted when the run ends.
         "script_file": script_file.name if script_file else None,
     }
-    return _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=takeover)
+    return _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=takeover, extra=extra)
 
 
 @app.route("/api/history")

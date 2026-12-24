@@ -279,7 +279,7 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
 .ms-seg legend { grid-column: 1 / -1; }
 .ms-seg5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .ms-seg2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#msSpeedBox[hidden], #msSpeedNote[hidden] { display: none; }
+#msSpeedBox[hidden], #msSpeedNote[hidden], #msSizeBox[hidden], #msPlaceNote[hidden] { display: none; }
 .ms-custom { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
 .ms-custom[hidden] { display: none; }
 .ms-custom input { width: 7em; font-family: var(--mono); font-size: 15px; padding: 10px 12px; border: 1.5px solid var(--c-fg); background: transparent; color: var(--c-fg); }
@@ -642,14 +642,20 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
     <h3>Set up a mission</h3>
     <div class="bc-grid">
       <form class="bc-form ms-form" id="msForm" novalidate>
+        <fieldset class="ms-seg ms-seg2">
+          <legend class="lbl mono">Place</legend>
+          <label><input type="radio" name="msPlace" value="" checked><span>Generated city</span></label>
+          <label><input type="radio" name="msPlace" value="antakya_c8_r10"><span>Antakya &middot; real map</span></label>
+        </fieldset>
+        <p class="small" id="msPlaceNote" hidden>One 360 m square of central Antakya with its real streets, buildings and damage from February 2023. The rescue is simulated.</p>
         <div class="lbl mono" id="msCityLbl">City</div>
         <div class="ms-seed">
           <input id="msSeed" type="text" inputmode="numeric" autocomplete="off" aria-labelledby="msCityLbl" value="1002">
           <button class="linkbtn" id="msNewCity" type="button">Another city &#8635;</button>
         </div>
-        <p class="small">Each number builds a different city: streets, river, buildings and earthquake damage. The same number always builds the same city.</p>
+        <p class="small" id="msSeedNote">Each number builds a different city: streets, river, buildings and earthquake damage. The same number always builds the same city.</p>
 
-        <fieldset class="ms-seg ms-seg2">
+        <fieldset class="ms-seg ms-seg2" id="msSizeBox">
           <legend class="lbl mono">Size</legend>
           <label><input type="radio" name="msSize" value="1" checked><span>1 sector &middot; live</span></label>
           <label><input type="radio" name="msSize" value="3"><span>3 &times; 3 sectors &middot; recorded</span></label>
@@ -1570,11 +1576,14 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
     /* a custom length in hours of mission: 100 steps an hour (36 s a step), 0.5 to 72 h */
     var ticks = len === 'custom' ? Math.round(Math.min(72, Math.max(0.5, isFinite(hrs) ? hrs : 8)) * 100) : +len;
     $('#msLenCustom').hidden = len !== 'custom';
-    var size = +document.querySelector('input[name=msSize]:checked').value;
+    var place = document.querySelector('input[name=msPlace]:checked').value, size = place ? 1 : +document.querySelector('input[name=msSize]:checked').value;
+    $('#msPlaceNote').hidden = !place; $('#msSizeBox').hidden = !!place;
+    $('#msCityLbl').textContent = place ? 'Run' : 'City'; $('#msNewCity').innerHTML = (place ? 'Another run' : 'Another city') + ' &#8635;';
+    $('#msSeedNote').textContent = place ? 'The place and its damage stay the same. Each number gives another run: where the teams start, what fails, and which damaged buildings become worksites.' : 'Each number builds a different city: streets, river, buildings and earthquake damage. The same number always builds the same city.';
     $('#msSpeedBox').hidden = $('#msSpeedNote').hidden = size > 1;   /* a recorded city runs as fast as it can; the pace is chosen while watching */
     $('#msSizeNote').textContent = size > 1 ? 'About 1.1 km across: nine sectors, one simulator and ten teams each, under one earthquake. It is simulated first, then opens as a map of the whole city.' :
       'One area of 360 m with ten teams, simulated live while you watch.';
-    return { seed: isFinite(seed) ? seed : 1, ticks: ticks, size: size,
+    return { seed: isFinite(seed) ? seed : 1, ticks: ticks, size: size, place: place,
       fault: document.querySelector('input[name=msFault]:checked').value, loss: $('#msLoss').value,
       speed: +document.querySelector('input[name=msSpeed]:checked').value };
   }
@@ -1582,12 +1591,12 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
     var v = msVal(), hrs = v.ticks * 36 / 3600, lossTxt = v.loss === '' ? '5%' : Math.round(v.loss * 100) + '%';
     var PACE = [36, 180, 360, 900], SPEED = ['36 s / s', '3 min / s', '6 min / s', '15 min / s'];   /* mission seconds per real second (the sim page's speeds) */
     var watch = v.ticks * 36 / PACE[v.speed], watchTxt = watch >= 3600 ? (Math.round(watch / 360) / 10) + ' h' : Math.max(1, Math.round(watch / 60)) + ' min';
-    $('#msSum').innerHTML = '<dt>City</dt><dd>No. ' + v.seed + '</dd><dt>Length</dt><dd>' + hrs + ' h &middot; ' + v.ticks + ' steps</dd>' +
+    $('#msSum').innerHTML = (v.place ? '<dt>Place</dt><dd>Antakya</dd><dt>Run</dt>' : '<dt>City</dt>') + '<dd>No. ' + v.seed + '</dd><dt>Length</dt><dd>' + hrs + ' h &middot; ' + v.ticks + ' steps</dd>' +
       (v.size > 1 ? '<dt>Size</dt><dd>3 &times; 3 sectors</dd>' : '<dt>Speed</dt><dd>' + SPEED[v.speed] + ' &middot; ' + watchTxt + ' to watch</dd>') +
       '<dt>Faults</dt><dd>' + MS_FAULT[v.fault] + '</dd><dt>Radio loss</dt><dd>' + lossTxt + '</dd><dt>Teams</dt><dd>' + (v.size > 1 ? '90, ten a sector' : 10) + '</dd>';
-    $('#msWhat').textContent = 'An earthquake has just hit city No. ' + v.seed + '. ' + (v.size > 1 ? 'Ninety teams, ten in each of nine sectors, search it for ' : 'Ten teams search it for ') + hrs + ' hours of mission time, sharing what they find over radio' + (v.size > 1 ? ' within their own sector' : '') +
+    $('#msWhat').textContent = (v.place ? 'Central Antakya, just after the earthquake of 6 February 2023. ' : 'An earthquake has just hit city No. ' + v.seed + '. ') + (v.size > 1 ? 'Ninety teams, ten in each of nine sectors, search it for ' : 'Ten teams search it for ') + hrs + ' hours of mission time, sharing what they find over radio' + (v.size > 1 ? ' within their own sector' : '') +
       (v.fault === 'none' ? '.' : ', while ' + (v.fault === 'combined' || v.fault === 'random' ? 'faults of every kind' : MS_FAULT[v.fault].toLowerCase() + ' faults') + ' are injected without telling them.');
-    $('#msCmd').textContent = v.size > 1 ? 'python3 laptop/tools/city_run.py ' + v.seed + ' --ticks ' + v.ticks + ' --fault-profile ' + v.fault + (v.loss !== '' ? ' --vbus-loss ' + v.loss : '') : './tron ' + v.seed + ' 1 ' + v.ticks + ' --live' + (v.fault !== 'none' ? ' --fault-profile=' + v.fault : '') + (v.loss !== '' ? ' --vbus-loss=' + v.loss : '');
+    $('#msCmd').textContent = v.size > 1 ? 'python3 laptop/tools/city_run.py ' + v.seed + ' --ticks ' + v.ticks + ' --fault-profile ' + v.fault + (v.loss !== '' ? ' --vbus-loss ' + v.loss : '') : './tron ' + v.seed + ' 1 ' + v.ticks + ' --live' + (v.fault !== 'none' ? ' --fault-profile=' + v.fault : '') + (v.loss !== '' ? ' --vbus-loss=' + v.loss : '') + (v.place ? ' --map=data/real_cities/maps/' + v.place + '.map' : '');
     $('#msAdvSum').innerHTML = 'Advanced &middot; radio loss ' + lossTxt;
     var fl = document.querySelector('input[name=msFault]:checked').closest('label').querySelector('span');
     var now = '<span><b>' + fl.querySelector('b').textContent + '</b><small>' + fl.lastChild.textContent + '</small></span>';
@@ -1610,7 +1619,7 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
   $('#msForm').addEventListener('submit', function (e) {
     e.preventDefault(); var v = msVal();
     /* the sim page (/sim) starts the run with these and shows it as it runs */
-    var q = '?seed=' + v.seed + '&ticks=' + v.ticks + '&faults=' + v.fault + (v.loss !== '' ? '&loss=' + v.loss : '') + '&speed=' + v.speed;
+    var q = '?seed=' + v.seed + '&ticks=' + v.ticks + '&faults=' + v.fault + (v.loss !== '' ? '&loss=' + v.loss : '') + '&speed=' + v.speed + (v.place ? '&map=' + v.place : '');
     appStatus().then(function (st) {
       if (st) { location.href = v.size > 1 ? 'city' + q.replace(/&speed=\d+$/, '') : 'sim' + q; return; }
       var n = $('#msNote'); n.hidden = false;

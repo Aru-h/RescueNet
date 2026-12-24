@@ -38,8 +38,7 @@ from pyproj import Transformer
 from PIL import Image, ImageDraw, ImageFont
 
 REPO = Path(__file__).resolve().parents[2]
-DEFAULT_DATA = Path("/tmp/claude-0/-home-user-tron-2026-rescue-coordination/"
-                    "71033c49-72e5-5614-8a78-95c7c266d918/scratchpad/research/dl")
+DEFAULT_DATA = Path.home() / ".cache/rescuenet/real_cities"   # unpacked as msft/, zenodo/ and cems/ (see main)
 DEFAULT_ROADS = REPO / "data/real_cities/snapshots/antakya_osm_roads_water_2026-07-15.geojson.gz"
 DEFAULT_OUT = REPO / "data/real_cities/antakya_fit"
 

@@ -79,6 +79,7 @@ venv/
 # happy-path run.
 laptop/tools/recordings/*
 !laptop/tools/recordings/demo_seed1002_combined_600ticks.jsonl.gz
+!laptop/tools/recordings/antakya_c8_r10_seed1_combined_1200ticks.jsonl.gz
 
 # Laptop build outputs (the root Makefile's TARGET and LABELER) and the
 # dataset ./tron writes into its working directory - all regenerated

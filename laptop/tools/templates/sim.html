@@ -8,6 +8,7 @@
 <script src="/static/shared/rn-sky.js"></script>
 <script src="/static/shared/rn-notation.js"></script>
 <script src="/static/shared/rn-context.js"></script>
+<script src="/static/shared/rn-place.js"></script>
 <script src="/static/shared/rn-run.js"></script>
 <script src="/static/shared/rn-loader.js"></script>
 <!-- three.js and its camera control, from the app's own copy (static/three/, no CDN): a module, so it announces itself -->
@@ -110,6 +111,9 @@ select option { background: var(--c-bg); color: var(--c-fg); }
 .map:not(.is3d) .cam { display: none; }   /* the camera buttons only work in 3D */
 .cam button { background: color-mix(in srgb, var(--c-bg) 82%, transparent); border: 1px solid var(--c-rule); padding: 6px 10px; cursor: pointer; }
 .legend-btn { right: 14px; bottom: 14px; align-items: center; gap: 8px; background: color-mix(in srgb, var(--c-bg) 82%, transparent); border: 1px solid var(--c-rule); padding: 6px 10px; cursor: pointer; color: var(--c-mute); }
+.credit-btn { left: 14px; bottom: 14px; background: color-mix(in srgb, var(--c-bg) 86%, transparent); border: 0; padding: 6px 10px; font-size: 11px; color: var(--c-mute); cursor: pointer; }
+.credit-btn:hover, .credit-btn:focus-visible { color: var(--c-fg); }
+#placeNote ul { margin: 0; padding: 0 16px 8px 34px; font-size: 13.5px; }
 .legend-btn:hover, .legend-btn:focus-visible { color: var(--c-fg); }
 .legend-dlg { width: min(480px, calc(100vw - 32px)); max-height: 80vh; padding: 0; border: 1px solid var(--c-faint); background: var(--c-bg); color: var(--c-fg); }
 .legend-dlg::backdrop, .raw-dlg::backdrop { background: rgba(0, 0, 0, .55); }
@@ -302,6 +306,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
       <div class="stage"><canvas id="cv" aria-label="The run's city, flat"></canvas><canvas id="cv3" aria-label="The run's city in 3D: drag to rotate, right-drag to pan, scroll to zoom"></canvas></div>
       <div class="over sum mono" id="sum"></div>
       <div class="over cam mono"><button type="button" id="camReset" title="Back to the standard angle">&#8634; Reset</button><button type="button" id="camTop" title="Look straight down">&#10515; Top</button><button type="button" id="camFollow" aria-pressed="false" title="Follow the selected team (click a team in the list first)">&#9678; Follow</button></div>
+      <button type="button" class="over credit-btn mono" id="placeCredit" title="What is known about this place, and what is assumed" hidden>Real place &middot; &copy; OpenStreetMap contributors, Microsoft, Liu et al.</button>
       <button type="button" class="over legend-btn mono" id="legendBtn" aria-haspopup="dialog" title="What do the map symbols mean?">Legend</button>
       <button type="button" class="drawer-btn mono" id="drawerBtn">Teams</button>
       <div class="seccard" id="secCard" hidden></div>
@@ -364,7 +369,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
 <dialog class="legend-dlg" id="legendDlg" aria-labelledby="legendTtl">
   <div class="dlg-head"><h2 class="mono" id="legendTtl">Legend</h2><button type="button" class="dlg-x" id="legendClose" aria-label="Close the legend">&times;</button></div>
   <ul class="legend mono" id="legend"></ul>
-  <p class="dlg-src">Damage colours and road blocks as on Copernicus EMS damage maps; worksites as in the INSARAG guidelines (blue working, green complete as in ICMS); the epicentre star as on USGS ShakeMap. Sector letters are a display overlay. The simulated area is outlined in green as Copernicus outlines an area of interest; the city around it is faded because it is not simulated. The faded city around it is built by the same map generator and laid so its streets and rivers meet the run's; nothing there is simulated or selectable. There is no common standard for team status colours, so blue keeps its worksite meaning: at work.</p>
+  <div id="placeNote" hidden></div>
+  <p class="dlg-src">Damage colours and road blocks as on Copernicus EMS damage maps; worksites as in the INSARAG guidelines (blue working, green complete as in ICMS); the epicentre star as on USGS ShakeMap. Sector letters are a display overlay. The simulated area is outlined in green as Copernicus outlines an area of interest; the city around it is faded because it is not simulated. <span id="placeAround">The faded city around it is built by the same map generator and laid so its streets and rivers meet the run's; nothing there is simulated or selectable.</span> There is no common standard for team status colours, so blue keeps its worksite meaning: at work.</p>
 </dialog>
 
 <script>
@@ -378,6 +384,9 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
   function tplus(t) { var m = Math.round(t * TICK_S / 60), h = Math.floor(m / 60); return 'T+' + (h ? h + ' h ' : '') + (m % 60) + ' min'; }
   /* buildings from RNRun.at() already carry their top-left cell in b.x, b.y (the recording gives the footprint centre) */
+  var PLACE = null;   /* a real place (RNPlace): its outlines and streets, drawn over the blocks and cells the run uses */
+  function blockDamage() { var m = {}; D.buildings.forEach(function (b) { m[b.id] = b.damage; }); return m; }
+  function starHere(ep) { return ep && ep.active && ep.x >= 0 && ep.y >= 0 && ep.x < W && ep.y < H; }   /* a real epicentre can be far off this map */
   function drawBuilding(x, b, q, ink) { N.building(x, (b.x + .1) * q, (b.y + .1) * q, (b.w - .2) * q, (b.h - .2) * q, b.damage, ink, 1); }
   /* keeping markers apart: items are screen boxes {x, y, hw, hh} in order of importance. Each one keeps its true spot
      if that is free; otherwise it moves to the nearest free spot (straight up first, then up and to the sides, then
@@ -426,6 +435,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     (D.water || []).forEach(function (c) { WATERAT[c[0] + ',' + c[1]] = 1; });
   }
   function drawBase(x, q, ink) {
+    if (PLACE) { RNPlace.streets(x, PLACE, q, ink); return; }
     baseLookups(); x.save();
     /* water, and its shoreline */
     x.fillStyle = WATER; (D.water || []).forEach(function (c) { x.fillRect(c[0] * q, c[1] * q, q + .5, q + .5); });
@@ -490,7 +500,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
      water meet this one's (laptop/tools/map_context.py), coloured and faded by RNContext; not simulated, not selectable */
   var CTX = null;   /* built once the run is loaded (start()) */
   function drawSurroundings(x, w, h, ox, oy, q, ink, rule, bg) {
-    if (CTX) window.RNContext.draw(x, CTX, q, ox, oy, { ink: ink, mute: css('--c-mute'), view: [0, 0, w, h] }, N);
+    if (PLACE) RNPlace.around(x, PLACE, q, ox, oy, { ink: ink, mute: css('--c-mute') });
+    else if (CTX) window.RNContext.draw(x, CTX, q, ox, oy, { ink: ink, mute: css('--c-mute'), view: [0, 0, w, h] }, N);
   }
   function draw() {
     var cv = $('#cv'), d = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;   /* unaffected by the 3D tilt */
@@ -505,7 +516,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     x.translate(ox, oy);   /* from here on, cell coordinates of the simulated area */
     var A = W * q;
     drawBase(x, q, ink);
-    D.buildings.forEach(function (b) { drawBuilding(x, b, q, mute); });
+    if (PLACE) RNPlace.buildings(x, PLACE, q, blockDamage(), mute);
+    else D.buildings.forEach(function (b) { drawBuilding(x, b, q, mute); });
     /* the simulated area is sector A, or its own letter in a city of several (INSARAG letters; a display overlay) */
     x.font = '600 ' + Math.round(q * 1.4) + 'px "JetBrains Mono", monospace'; x.fillStyle = ink; x.globalAlpha = .5;
     x.fillText(RUN.sector(), q * .5, q * 1.6); x.globalAlpha = 1;
@@ -548,7 +560,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     });
     marks.forEach(function (m, i) { m.draw(m.x + moved[i].dx, m.y + moved[i].dy); });
     flatHits = marks.map(function (m, i) { var X = ox + m.x + moved[i].dx, Y = oy + m.y + moved[i].dy; return { kind: m.kind, ref: m.ref, l: X - m.hw, t: Y - m.hh, r: X + m.hw, b: Y + m.hh }; });
-    var ep = D.epicenter; if (ep && ep.active) N.star(x, (ep.x + .5) * q, (ep.y + .5) * q, q * 1.9, ink);
+    var ep = D.epicenter; if (starHere(ep)) N.star(x, (ep.x + .5) * q, (ep.y + .5) * q, q * 1.9, ink);
     innerFocus(x, q, ink);
   }
 
@@ -898,11 +910,25 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     return three;
   }
   /* the buildings, rebuilt when the run's building list changes (a new STATICENV with other buildings) */
+  function outlines3D(grp) {   /* a real place: each outline stands as high as its floors */
+    var floors = {}; D.buildings.forEach(function (b) { floors[b.id] = b.floors; });
+    PLACE.outlines.forEach(function (o) {
+      var hgt = Math.max(.5, (floors[o.block] || 1) * .7);
+      o.rings.forEach(function (r) {
+        var sh = new THREE.Shape(r.map(function (p) { return new THREE.Vector2(p[0], p[1]); }));
+        var geo = new THREE.ExtrudeGeometry(sh, { depth: hgt, bevelEnabled: false }); geo.rotateX(Math.PI / 2); geo.translate(0, hgt, 0);
+        var mat = new THREE.MeshLambertMaterial({ color: 0x45474d }), emat = new THREE.LineBasicMaterial({ color: 0xe6e6e3, transparent: true, opacity: .28 });
+        var m = new THREE.Mesh(geo, mat); m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), emat)); grp.add(m);
+        three.bm.push({ m: { material: mat }, id: o.block, o: o, edges: { material: emat } });
+      });
+    });
+  }
   function buildings3D() {
-    var key = D.buildings.map(function (b) { return b.id + ':' + b.x + ',' + b.y + ',' + b.w + ',' + b.h + ',' + b.floors; }).join('|');
+    var key = (PLACE ? 'real|' : '') + D.buildings.map(function (b) { return b.id + ':' + b.x + ',' + b.y + ',' + b.w + ',' + b.h + ',' + b.floors; }).join('|');
     if (three.bset === key) return; three.bset = key;
     var grp = three.buildings; while (grp.children.length) { var c0 = grp.children[0]; grp.remove(c0); c0.geometry.dispose(); }
     var bm = three.bm = [];
+    if (PLACE) { outlines3D(grp); return; }
     D.buildings.forEach(function (b) {
       var hgt = Math.max(.5, (b.floors || 1) * .7), mat = new THREE.MeshLambertMaterial({ color: 0x45474d });
       var emat = new THREE.LineBasicMaterial({ color: 0xe6e6e3, transparent: true, opacity: .28 });
@@ -981,8 +1007,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     three.scene.background = new THREE.Color(bg);
     /* buildings: their damage colour, or a dark neutral when undamaged */
     buildings3D();
-    var dmg = {}; D.buildings.forEach(function (b) { dmg[b.id] = b.damage; });
-    three.bm.forEach(function (o) { var k = N.damageClass(dmg[o.id]); o.m.material.color.set(k === 'none' ? '#45474d' : C[k]); o.edges.material.color.set(ink); });
+    var dmg = blockDamage();
+    three.bm.forEach(function (o) { var k = N.damageClass(o.o ? RNPlace.damage(o.o, dmg) : dmg[o.id]); o.m.material.color.set(k === 'none' ? '#45474d' : C[k]); o.edges.material.color.set(ink); });
     /* the ground: streets, sector lines and letters, the green outline, routes, and the flat neighbours around it */
     var g = three.gc.getContext('2d'), G = three.gc.width, q = TEXPX, o = M3 * q;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = bg; g.fillRect(0, 0, G, G);
@@ -1026,7 +1052,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     D.safezones.forEach(function (z) { addSprite(spriteTex('az|' + teal + bg, [48, 48], function (c) { N.assembly(c, 24, 24, 34, teal, bg); }), z.x + .5, 1.2, z.y + .5, 1.6, 1.6); });
     D.gateways.forEach(function (g) { addSprite(spriteTex('exit|' + teal + bg, [48, 48], function (c) { N.exit(c, 24, 24, 36, teal, bg); }), g.x + .5, 1.2, g.y + .5, 1.7, 1.7); });
     D.blocked.forEach(function (b) { addSprite(spriteTex('bar', [48, 48], function (c) { N.barrier(c, 24, 24, 40); }), b[0] + .5, .9, b[1] + .5, 1.2, 1.2); });
-    var ep = D.epicenter; if (ep && ep.active) addSprite(spriteTex('star|' + ink, [96, 96], function (c) { N.star(c, 48, 48, 80, ink); }), ep.x + .5, 4.6, ep.y + .5, 1.9, 1.9);
+    var ep = D.epicenter; if (starHere(ep)) addSprite(spriteTex('star|' + ink, [96, 96], function (c) { N.star(c, 48, 48, 80, ink); }), ep.x + .5, 4.6, ep.y + .5, 1.9, 1.9);
   }
   $('#camReset').onclick = function () { if (three) { three.follow = false; $('#camFollow').setAttribute('aria-pressed', 'false'); resetCam(); } };
   $('#camTop').onclick = function () { topCam(); };
@@ -1365,7 +1391,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   function showBrief() {
     var seen = false; try { seen = sessionStorage.getItem('rnBriefSeen') === '1'; sessionStorage.setItem('rnBriefSeen', '1'); } catch (e) { /* storage blocked: show it in full */ }
     var b = $('#brief'); b.classList.toggle('short', seen); $('#briefBody').hidden = seen;
-    $('#briefK').textContent = 'Live run \u00b7 City ' + RUN.header.seed + ' \u00b7 ' + (seen ? 'ready at T+0' : 'waiting at T+0');
+    $('#briefK').textContent = 'Live run \u00b7 ' + (RUN.header.map ? RUN.header.map.title : 'City ' + RUN.header.seed) + ' \u00b7 ' + (seen ? 'ready at T+0' : 'waiting at T+0');
     b.hidden = false; $('#briefGo').focus({ preventScroll: true });
   }
   function startBriefed() {
@@ -1375,18 +1401,30 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   $('#briefGo').onclick = startBriefed;
   /* from a sector, back to its city at the moment on screen */
   function cityBack(t) { var c = RUN && RUN.header && RUN.header.city; if (c) $('.back').href = window.RN_STATIC ? RN_STATIC.cityHref(t) : '/city?id=' + encodeURIComponent(c.id) + '&t=' + t; }
+  /* a real place says what is known about it, what is assumed, and whose data it is: in the legend, with the credit on the map */
+  function placeNote() {
+    $('#placeCredit').hidden = $('#placeNote').hidden = !PLACE; if (!PLACE) return;
+    var li = function (a) { return a.map(function (s) { var e = document.createElement('li'); e.textContent = s; return e.outerHTML; }).join(''); }, k = document.createElement('p');
+    k.className = 'dlg-txt'; k.textContent = PLACE.credit + '.';
+    $('#placeNote').innerHTML = '<p class="dlg-txt"><b>Known</b></p><ul>' + li(PLACE.known) + '</ul><p class="dlg-txt"><b>Assumed</b></p><ul>' + li(PLACE.assumed) + '</ul>' +
+      '<p class="dlg-txt">Buildings are drawn at their real outlines; the simulation uses blocks of 10 m squares. A run is one sample on this reconstruction, not a record of the real rescue.</p>' + k.outerHTML;
+    $('#placeAround').hidden = true;
+  }
+  $('#placeCredit').onclick = function () { $('#legendDlg').showModal(); };
   function start() {
     var hd = RUN.header || {}, hrs = RUN.length() * TICK_S / 3600, loss = hd.link_loss;
     var demo = /^demo_/.test(RUN_NAME || ''), sec = hd.city ? 'Sector ' + RUN.sector() : null;   /* one sector of a city (city_run.py) */
     if (sec) { $('#secBtn').innerHTML = 'Sector · ' + RUN.sector() + ' &#9662;'; $('.back').innerHTML = '&larr; City ' + (+hd.seed); cityBack(0); }
     $('#runName').textContent = LIVE ? (LIVE.board ? 'Board mission' : 'Live run') : demo ? 'Demo mission' : sec || 'Recorded run';
-    $('#runFacts').innerHTML = [LIVE && LIVE.board ? 'On the boards' : 'Simulated city', (Math.round(hrs * 10) / 10) + ' h', FAULTS[hd.fault_profile] || (hd.fault_profile ? hd.fault_profile + ' faults' : 'Faults unknown'),
+    if (hd.map) $('#runName').textContent = (LIVE ? 'Live run · ' : '') + hd.map.title;
+    $('#runFacts').innerHTML = [LIVE && LIVE.board ? 'On the boards' : hd.map ? 'Simulated rescue' : 'Simulated city', (Math.round(hrs * 10) / 10) + ' h', FAULTS[hd.fault_profile] || (hd.fault_profile ? hd.fault_profile + ' faults' : 'Faults unknown'),
       LIVE && LIVE.board ? (hd.time_scale === 1 ? 'Real time' : hd.time_scale + '\u00d7 real time') : (loss == null ? '5%' : Math.round(loss * 100) + '%') + ' radio loss',
-      'City ' + (hd.seed == null ? '?' : hd.seed)].join(' &middot; ');
-    document.title = 'RescueNet · ' + (LIVE ? (LIVE.board ? 'Board mission' : 'Live run') : demo ? 'Demo mission' : (sec ? sec + ' · ' : '') + 'City ' + hd.seed);
+      (hd.map ? 'Run ' : 'City ') + (hd.seed == null ? '?' : hd.seed)].join(' &middot; ');
+    document.title = 'RescueNet · ' + (LIVE ? (LIVE.board ? 'Board mission' : 'Live run') : demo ? 'Demo mission' : (sec ? sec + ' · ' : '') + (hd.map ? hd.map.title : 'City ' + hd.seed));
+    placeNote();
     var t0 = LIVE ? NaN : parseInt(PARAMS.get('t'), 10);
     D = RUN.at(isNaN(t0) ? RUN.first() : t0); W = D.W; H = D.H; SZ = W;
-    CTX = window.RNContext.build({ W: W, H: H, seed: hd.seed, roads: D.roads, water: D.water, buildings: D.buildings, epicentre: D.epicenter }, 36, CTXDATA);
+    if (!hd.map) CTX = window.RNContext.build({ W: W, H: H, seed: hd.seed, roads: D.roads, water: D.water, buildings: D.buildings, epicentre: D.epicenter }, 36, CTXDATA);
     $('#loading').hidden = true;
     renderTimeline(); setTick(D.tick);
     var want3D = !window.matchMedia('(max-width: 860px)').matches;
@@ -1445,7 +1483,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
       if (ev.type === 'takeover_error' || ev.type === 'error') { takeoverFail(ev.message || 'the app refused'); return; }
       if (ev.type === 'takeover_ready') {
         LIVE.state = ev.paused ? 'paused' : 'running'; RUN_NAME = null;
-        $('#runName').textContent = 'Live run';
+        $('#runName').textContent = 'Live run' + (RUN.header && RUN.header.map ? ' · ' + RUN.header.map.title : '');
         if (ev.warning) $('#runName').title = ev.warning;
         document.title = 'RescueNet · Live run';
         liveControls(); return;
@@ -1470,7 +1508,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
         var fr = LIVE.loader === 'live' ? 2 : 0, cx = fr + 1;   /* the steps: first tick, then the surroundings */
         if (LIVE.loader === 'live') { loaderStep(0, 1); loaderStep(1, 1); }
         loaderStep(fr, 1, 'tick ' + ev.frame.tick);
-        fetch('/api/context/' + RUN.header.seed).then(function (r) { return r.ok ? r.json() : null; }).then(function (c) {
+        if (RUN.header.map) { loaderStep(cx, 1, 'real streets'); loaderFinish(); }   /* loaded before the run started */
+        else fetch('/api/context/' + RUN.header.seed).then(function (r) { return r.ok ? r.json() : null; }).then(function (c) {
           loaderStep(cx, 1, c ? '8 sectors' : 'none'); loaderFinish();
           if (!c) return; CTXDATA = c;
           CTX = window.RNContext.build({ W: W, H: H, seed: RUN.header.seed, roads: D.roads, water: D.water, buildings: D.buildings, epicentre: D.epicenter }, 36, CTXDATA);
@@ -1489,7 +1528,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     var wasLive = LIVE.state !== 'starting', follow = LIVE.follow; LIVE = null; liveControls();
     if (!wasLive) { loadFail(msg || 'The simulation ended before its first tick.'); return; }
     if (recording) { RUN_NAME = recording; try { history.replaceState(null, '', location.pathname + '?run=' + encodeURIComponent(recording) + '&t=' + D.tick); } catch (e) { /* a sandboxed frame */ } }
-    $('#runName').textContent = recording ? 'Finished run' : 'Run ended';
+    $('#runName').textContent = (recording ? 'Finished run' : 'Run ended') + (RUN.header && RUN.header.map ? ' · ' + RUN.header.map.title : '');
     endNote = recording ? 'saved' : msg || '';
     renderTimeline(); setTick(follow ? RUN.last() : D.tick);
   }
@@ -1499,12 +1538,18 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     LIVE = { state: 'starting', follow: true };
     RUN = RNRun.create(); RUN.header = { seed: seed, ticks: ticks, fault_profile: faults, link_loss: loss === null || loss === '' ? null : +loss };
     LIVE.loader = 'live';
-    openLoader('Live run', null, seed, [{ label: 'Starting the simulator', weight: 30, worst: 2400 }, { label: 'Generating city ' + seed, weight: 15, worst: 700 },
+    var mapId = PARAMS.get('map');
+    openLoader('Live run', mapId ? 'Real place' : null, mapId ? null : seed, [{ label: 'Starting the simulator', weight: 30, worst: 2400 }, { label: mapId ? 'Reading the real map' : 'Generating city ' + seed, weight: 15, worst: 700 },
       { label: 'Waiting for the first tick', weight: 15, worst: 700 }, { label: 'Building the city around it', weight: 40, worst: 1600 }]);
     var sp = parseInt(PARAMS.get('speed'), 10); if (sp >= 0 && sp < DELAYS.length) $('#speed').selectedIndex = sp;   /* &speed=0..3, as the speed list */
     var body = { seed: seed, ticks: ticks, fault_profile: faults, tick_delay_ms: DELAYS[$('#speed').selectedIndex] || 200 };
     if (RUN.header.link_loss != null) body.link_loss = RUN.header.link_loss;
-    liveStream('/api/run-live', body, function (msg) { loadFail(msg); });
+    if (!mapId) { liveStream('/api/run-live', body, function (msg) { loadFail(msg); }); return; }
+    /* a real place: its map first, then the run on it */
+    fetch('/api/maps/' + encodeURIComponent(mapId)).then(function (r) { if (!r.ok) throw new Error('This app has no map called ' + mapId + '.'); return r.json(); }).then(function (p) {
+      PLACE = p; RUN.header.map = { id: p.id, title: p.title }; body.map = p.id;
+      liveStream('/api/run-live', body, function (msg) { loadFail(msg); });
+    }).catch(function (e) { loadFail(e.message || 'The app did not answer.'); });
   }
   /* POST to the app and read its event stream (data: {...} lines) into liveEvent; fail(message) if it will not start */
   function liveStream(url, body, fail) {
@@ -1557,6 +1602,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
 
   /* for the end-to-end test (laptop/tools/sim_e2e_selftest.py): read the state, open a marker's card */
   window.RNSimTest = {
+    place: function () { return PLACE; }, layout: function () { return LAYOUT; }, setView: function (on) { setView(on); },
     view: function () { return D; }, run: function () { return RUN; }, live: function () { return LIVE ? { state: LIVE.state, follow: LIVE.follow } : null; },
     open: function (kind, ref) { showMark({ kind: kind, ref: ref }, 300, 200); }, release: function (id) { releaseTeam(id); }, flatHits: function () { return flatHits; }, hits3D: function () { return hits3D(); }, camera: function () { if (!three) return null; var c = three.cam.position; return [+c.x.toFixed(4), +c.y.toFixed(4), +c.z.toFixed(4)]; }, is3d: function () { return !!three && $('#map').classList.contains('is3d'); }
   };
@@ -1617,7 +1663,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   if (!RUN_NAME && PARAMS.get('seed') !== null) { liveStart(); return; }
   if (!RUN_NAME) { loadFail('No run chosen.'); return; }
   var cityOf = (/seed(\d+)/.exec(RUN_NAME) || [])[1];
-  openLoader('Recorded run', /^demo_/.test(RUN_NAME) ? 'Demo mission' : null, cityOf == null ? null : +cityOf,
+  var antakya = /(^|_)antakya_/.test(RUN_NAME);
+  openLoader('Recorded run', antakya ? 'Antakya' : /^demo_/.test(RUN_NAME) ? 'Demo mission' : null, antakya || cityOf == null ? null : +cityOf,
     [{ label: 'Reading the recording', weight: 35, worst: 2200 }, { label: 'Working out every tick', weight: 40, worst: 1800 }, { label: 'Building the city around it', weight: 25, worst: 1400 }]);
   function readWithProgress(r) {   /* the recording as text, reporting megabytes as they arrive */
     var total = +r.headers.get('Content-Length') || 0, got = 0, parts = [], dec = new TextDecoder(), mb = function (b) { return (b / 1048576).toFixed(1); };
@@ -1644,8 +1691,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     if (RUN.first() == null) { loadFail('This run has no ticks in it.'); return; }
     loaderStep(1, 1, RUN.ticks.length.toLocaleString('en') + ' ticks');
     return preview.then(function (pv) {
-      CTXDATA = pv && pv.context || null;
-      loaderStep(2, 1, CTXDATA ? '8 sectors' : 'none for an older run');
+      CTXDATA = pv && pv.context || null; PLACE = pv && pv.place || null;
+      loaderStep(2, 1, PLACE ? 'real streets' : CTXDATA ? '8 sectors' : 'none for an older run');
       start(); loaderFinish();
     });
   }).catch(function (e) { loadFail(e.message || 'The app did not answer.'); });

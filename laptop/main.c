@@ -7,6 +7,7 @@
 #include <sys/select.h> /* mission-feed mode: board reports on stdin between ticks */
 #include <unistd.h>
 
+#include "world_map.h"
 #include "allocator.h"
 #include "environment.h"
 #include "search_zones.h"
@@ -340,6 +341,15 @@ int main(int argc, char **argv)
             long wx = 0, wy = 0;
             if(sscanf(argv[i] + 15, "%ld,%ld", &wx, &wy) == 2)
                 environment_set_world_offset((int32_t)wx, (int32_t)wy);
+            continue;
+        }
+
+        /* A real place's sector from a map file instead of the generated city (laptop/world_map.c). The seed still
+         * decides the run: the teams, faults, exits' order and which damaged buildings become incidents. */
+        if(strncmp(argv[i], "--map=", 6) == 0)
+        {
+            if(world_map_load(argv[i] + 6) != 0)
+                return 2;
             continue;
         }
 

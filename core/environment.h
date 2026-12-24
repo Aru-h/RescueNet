@@ -219,6 +219,34 @@ typedef struct {
 #endif
 
 #if ENVIRONMENT_HAS_WORLD_STORAGE
+/* A real place in place of the generated city (laptop --map=FILE, laptop/world_map.c): its roads, water, buildings,
+ * damage and debris are taken as they are, and no road is ever carved to "repair" access - teams walk open ground. */
+typedef struct {
+    int16_t x, y;             /* top-left cell */
+    uint8_t w, h;
+    uint8_t floors;
+    uint8_t damage;           /* 0-100, as damage_state */
+    uint8_t count;            /* real buildings the block stands for */
+} EnvironmentMapBuilding_t;
+
+typedef struct {
+    char name[64];
+    uint8_t road[GRID_WIDTH][GRID_HEIGHT];        /* RoadClass_t; on a water cell: a bridge */
+    uint8_t water[GRID_WIDTH][GRID_HEIGHT];
+    uint8_t blocked[GRID_WIDTH][GRID_HEIGHT];     /* road cells under debris */
+    uint8_t assembly[GRID_WIDTH][GRID_HEIGHT];    /* open ground fit for an assembly point */
+    uint8_t zone[GRID_WIDTH][GRID_HEIGHT];        /* search zone, 0 to NUM_DISTRICT_TYPES - 1 */
+    int16_t zone_x[NUM_DISTRICT_TYPES], zone_y[NUM_DISTRICT_TYPES];
+    int16_t epicenter_x, epicenter_y;             /* in this sector's cells; usually far outside it */
+    uint8_t magnitude_x10;
+    uint16_t building_count;
+    EnvironmentMapBuilding_t buildings[MAX_ENV_BUILDINGS];
+} EnvironmentMap_t;
+
+/* The map every world generated from now on is built from; NULL (the default) generates the city. Not copied. */
+void environment_use_map(const EnvironmentMap_t *map);
+const EnvironmentMap_t *environment_map(void);
+
 extern EnvironmentCell_t g_environment[GRID_WIDTH][GRID_HEIGHT];
 extern EnvironmentBuilding_t g_environment_buildings[MAX_ENV_BUILDINGS];
 #endif

@@ -1,6 +1,23 @@
 # Changelog
 
 
+## Antakya: the first real place
+
+- **A 360 m square of central Antakya** (fit-check square `c8_r10`) can be run live, replayed and taken over: the real
+  streets, 152 real buildings, and the damage surveyed after the earthquake of 6 February 2023. The rescue on it is simulated.
+- `./tron ... --map=FILE` (`laptop/world_map.c`) takes a place from a text map instead of the generator. The simulator
+  digs no repair roads in it, and collapses open worksites without changing the surveyed damage. A map that does not
+  fit is refused. Generated cities are unchanged, tick for tick. The board build has no maps.
+- `data/real_cities/import_antakya.py` makes the map: one block of 10 m cells a building, ten search zones, and a second
+  file for the page with the real outlines, the city around the square, and what is known, assumed and credited.
+- **Pages:** the sim page draws the real outlines and streets, flat and in 3D, with the real neighbourhood faded around
+  them; its legend lists what is known and what is assumed. Setup has "Place"; the run list leads with a recorded run.
+- Assumed, because no data exists: blocked streets (beside severe damage), assembly points (open ground), four floors a
+  building, and every building a home.
+- **Fixed:** pressing Stop could end a run with "the connection to the app was lost" instead of "saved", when it cut the
+  simulator's dataset off in the middle of a line.
+- Checks: `make check-real-map`, and a real-place step in `make check-sim-e2e`.
+
 ## Cities of several sectors in the app
 
 - **City view** (`/city`): the nine sectors of a recorded 3 x 3 city on one map at any moment, with a table of each
@@ -16,6 +33,7 @@
 - `city_run.py` records a city atomically (the index is written last; a failed or stopped run leaves nothing), and
   `city_site/build.py` exports a city as a static, playable site from the app's own pages.
 - Checks: `check-sim-e2e` covers the whole flow and compares the city table with the raw recordings.
+
 ## Sim page
 
 - `/sim` shows one run's city, teams and worksites at any tick, in 3D or flat, with the city around it faded.
