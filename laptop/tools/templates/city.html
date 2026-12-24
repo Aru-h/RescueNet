@@ -63,9 +63,11 @@ tfoot td { color: var(--c-mute); border-bottom: 0; }
 .note b { color: var(--c-fg); font-weight: 600; }
 .tl { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--c-rule); }
 .tl button { font-family: var(--mono); font-size: 13px; background: var(--c-fg); color: var(--c-bg); border: 0; width: 44px; height: 36px; cursor: pointer; }
+.tl .txt { width: auto; padding: 0 14px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; background: none; color: var(--c-fg); border: 1px solid var(--c-rule); }
+.tl select { font-family: var(--mono); font-size: 12px; height: 36px; background: var(--c-bg); color: var(--c-fg); border: 1px solid var(--c-rule); padding: 0 8px; }
 .tl input { flex: 1 1 320px; min-width: 0; accent-color: var(--c-fg); }
 .tl .keys { color: var(--c-faint); }
-button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 2px; }
 .msg { position: fixed; inset: 0; z-index: 120; display: grid; place-content: center; gap: 14px; justify-items: center; text-align: center; background: var(--c-bg); padding: 16px; }
 .msg p { margin: 0; max-width: 60ch; }
 .msg a { color: var(--c-fg); }
@@ -117,7 +119,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   <footer class="tl">
     <button type="button" id="play" aria-label="Play">&#9654;</button>
     <input type="range" id="range" min="0" max="0" value="0" step="1" aria-label="Moment of the mission">
-    <span class="mono keys">Space play &middot; &larr;&rarr; step &middot; click a sector to open it</span>
+    <button type="button" class="txt" id="toLive" title="Back to the newest moment (L)" hidden>Back to live</button>
+    <select id="speed" aria-label="Pace of the live city: mission time per real second" title="Mission time per real second" hidden><option value="1000">36 s / s</option><option value="200">3 min / s</option><option value="100">6 min / s</option><option value="40">15 min / s</option></select>
+    <button type="button" class="txt" id="end" title="End all sectors here; what ran so far is kept as a recorded city" hidden>&#9632; Stop</button>
+    <span class="mono keys" id="keys">Space play &middot; &larr;&rarr; step &middot; click a sector to open it</span>
   </footer>
 </div>
 <script>
@@ -129,6 +134,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   var FAULTS = { causal: 'Realistic faults', none: 'No faults', mobility: 'Movement faults', communication: 'Radio faults', resource: 'Supply faults', combined: 'Mixed faults', random: 'Rough faults' };
   var $ = function (id) { return document.getElementById(id); };
   var css = function (v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); };
+  var LV = null;   /* the live city's news: { tick, version, state, paused, stopping }; null for a recorded city */
   var C = null, T = 0, END = 0, hover = null, LAYOUT = null, BASE = null, timer = null;
 
   function message(text, back) {
@@ -137,7 +143,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   }
   function clock(t) { var m = Math.floor(t * TICK_S / 60); return 'T+' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
   function hours(ticks) { var h = Math.round(ticks * TICK_S / 360) / 10; return h + ' h'; }
-  function sectorHref(S) { return STATIC ? STATIC.sectorHref(S, T) : '/sim?run=' + encodeURIComponent(S.file) + '&t=' + Math.min(T, S.last_tick); }
+  function sectorHref(S) { return LV ? '/sim?live=' + S.sector : STATIC ? STATIC.sectorHref(S, T) : '/sim?run=' + encodeURIComponent(S.file) + '&t=' + Math.min(T, S.last_tick); }
   function open(S) { location.href = sectorHref(S); }
 
   /* ---- what is true at tick T ---- */
@@ -146,7 +152,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     var st = w[4][0][1]; for (var i = 0; i < w[4].length && w[4][i][0] <= T; i++) st = w[4][i][1];
     return st === 3 ? 'complete' : st === 0 ? 'open' : 'active';
   }
-  function teamsAt(S) { return S.teams[Math.min(S.teams.length - 1, Math.floor(T / C.every))] || []; }
+  function teamsAt(S) { if (LV && T === END && S.now) return S.now; return S.teams[Math.min(S.teams.length - 1, Math.floor(T / C.every))] || []; }
   function counts(S) {
     var c = { open: 0, active: 0, complete: 0, t: [0, 0, 0, 0] };   /* teams by status: ready, moving, working, resting */
     S.worksites.forEach(function (w) { var s = siteState(w); if (s) c[s]++; });
@@ -246,15 +252,18 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
       ['open', 'active', 'complete'].forEach(function (k) { sum[k] += c[k]; }); c.t.forEach(function (v, i) { sum.t[i] += v; });
     });
     fill($('tbl').tFoot.rows[0], sum); reports();
-    $('clock').textContent = clock(T); $('tick').textContent = 'Tick ' + T + ' of ' + C.ticks; $('range').value = T;
+    $('clock').textContent = clock(T); $('tick').textContent = 'Tick ' + T + ' of ' + C.ticks + (LV ? ' · ' + (LV.stopping ? 'stopping' : (T < END ? 'looking back · ' : '') + (LV.paused ? 'paused' : 'live')) : '');
+    if (LV) $('toLive').hidden = T >= END; $('range').value = T;
     $('range').setAttribute('aria-valuetext', clock(T)); draw();
   }
   function setTick(t) { T = Math.max(0, Math.min(END, t)); render(); clearTimeout(setTick.url); setTick.url = setTimeout(remember, 250); }
   function remember() {
+    if (LV) return;                             /* a live city's address is /city?live, whatever the moment on screen */
     try { history.replaceState(null, '', STATIC ? STATIC.cityHref(T) : '/city?id=' + encodeURIComponent(C.id) + '&t=' + T); } catch (e) { /* a sandboxed frame */ }
   }
   function setHover(S) { if (S === hover) return; hover = S; C.sectors.forEach(function (k) { k.rows.forEach(function (r) { r.classList.toggle('hot', k === S); }); }); $('map').classList.toggle('over', !!S); draw(); }
   function play(on) {
+    if (LV) return;                             /* a live city plays at its own pace */
     clearInterval(timer); timer = null;
     $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
     if (!on) return;
@@ -273,36 +282,99 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     n.innerHTML = '<b>Real:</b> streets, buildings and which of them were damaged. <b>Assumed:</b> blocked streets, assembly points and exits. <b>Simulated:</b> teams, worksites, victims and faults. Open a sector for the full list.';
     if (credit) { n.appendChild(document.createElement('br')); n.appendChild(document.createTextNode(credit + '.')); }
   }
-  function show(city) {
+  function show(city, again, note) {            /* again: the same city, now recorded */
     C = city; END = Math.min.apply(null, C.sectors.map(function (S) { return S.last_tick; }));
+    window.RNCityTest = { get city() { return C; }, tick: function () { return T; }, live: function () { return LV; }, counts: function (L) { return counts(C.sectors.filter(function (S) { return S.sector === L; })[0]); }, layout: function () { return LAYOUT; }, base: function () { return BASE.cv; } };
     var P = C.place, name = P ? P.title : 'City ' + C.seed;
-    $('name').textContent = name; document.title = 'RescueNet · ' + name;
-    $('facts').textContent = [P ? 'Simulated rescue' : 'Simulated city', C.size + ' × ' + C.size + ' sectors of 360 m', hours(C.ticks), FAULTS[C.fault_profile] || C.fault_profile + ' faults',
+    $('name').textContent = LV ? 'Live · ' + name.split(',')[0] : name;   /* the short name, so the clock still fits beside it */
+    document.title = 'RescueNet · ' + (LV ? 'Live · ' : '') + name;
+    $('facts').textContent = [P ? 'Simulated rescue' : 'Simulated city', C.size + ' × ' + C.size + ' sectors of 360 m', hours(C.ticks) + (C.planned_ticks ? ' (stopped, of ' + hours(C.planned_ticks) + ')' : ''), FAULTS[C.fault_profile] || C.fault_profile + ' faults',
       (C.link_loss == null ? 5 : Math.round(C.link_loss * 100)) + '% radio loss'].concat(P ? 'Run ' + C.seed : []).join(' · ');
+    $('prov').textContent = (LV ? 'Running now: ' : 'A recorded run: ') + C.sectors.length + ' simulators, one per sector' + (LV ? ' and all on one clock' : '') + ', ' + C.sectors.length * 10 + ' teams. Exits lead off the map on the city’s outer edge only.' +
+      (C.orders ? ' ' + (C.orders === 1 ? 'One order was' : C.orders + ' orders were') + ' given by hand while it ran.' : '') + (note ? ' ' + note : '');
+    $('range').max = LV ? C.ticks - 1 : END;    /* live: the whole mission, so the bar shows how far it has come */
+    if (again) return;
     if (P) placeNote();
-    $('prov').textContent = 'A recorded run: ' + C.sectors.length + ' simulators, one per sector, ' + C.sectors.length * 10 + ' teams. Exits lead off the map on the city’s outer edge only.';
     $('key').innerHTML = N.legendHTML(['wsOpen', 'wsActive', 'wsDone'].concat(P ? [] : 'epicentre', [ 'destroyed', 'moderate', 'slight', 'exit']));
-    $('range').max = END; buildTable(); $('msg').hidden = true;
-    var t = parseInt(Q.get('t'), 10); setTick(isNaN(t) ? Math.min(300, END) : t);
+    buildTable(); $('msg').hidden = true;
+    var t = parseInt(Q.get('t'), 10); setTick(LV ? END : isNaN(t) ? Math.min(300, END) : t);
     var map = $('map');
     map.onmousemove = function (e) { setHover(sectorAt(e)); };
     map.onmouseleave = function () { setHover(null); };
     map.onclick = function (e) { var S = sectorAt(e); if (S) open(S); };
     $('range').oninput = function () { play(false); setTick(+this.value); };
-    $('play').onclick = function () { play(!timer); };
+    $('play').onclick = playPause;
     $('tabNow').onclick = function () { showReports(false); }; $('tabRep').onclick = function () { showReports(true); };
     document.addEventListener('keydown', function (e) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       var onControl = e.target.closest && e.target.closest('button, a');
-      if (e.key === ' ' && !onControl) { e.preventDefault(); play(!timer); }
-      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== $('range')) { e.preventDefault(); play(false); setTick(T + (e.key === 'ArrowLeft' ? -1 : 1)); }
+      if (e.key === ' ' && !onControl) { e.preventDefault(); playPause(); }
+      else if ((e.key === 'l' || e.key === 'L') && LV) setTick(END);
+      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== $('range') && e.target !== $('speed')) { e.preventDefault(); play(false); setTick(T + (e.key === 'ArrowLeft' ? -1 : 1)); }
       else if (e.key === 'Escape') location.href = $('back').href;
     });
     window.addEventListener('resize', draw);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
     if (window.RNSky) RNSky.onChange(draw);
-    window.RNCityTest = { city: C, tick: function () { return T; }, counts: function (L) { return counts(C.sectors.filter(function (S) { return S.sector === L; })[0]); }, layout: function () { return LAYOUT; }, base: function () { return BASE.cv; } };
   }
+  function playPause() { if (LV) tell(LV.paused ? 'resume' : 'pause'); else play(!timer); }
+
+  /* ---- a live city: the first look at it, then its news as they come (app.py /api/cities/live) ---- */
+  function getJSON(url) { return fetch(url, { cache: 'no-store' }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.message || 'The app could not show the live city.'); return j; }); }); }
+  function tell(what, body) { return fetch('/api/cities/live/' + what, { method: 'POST', headers: JSON_H, body: JSON.stringify(body || {}) }).catch(function () { /* the news will tell */ }); }
+  function liveControls() {
+    var on = !!LV, go = on ? !LV.paused : !!timer;
+    $('speed').hidden = $('end').hidden = !on; if (!on) $('toLive').hidden = true; else $('end').disabled = LV.stopping;
+    $('play').innerHTML = go ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', go ? 'Pause' : 'Play'); $('play').title = on ? (go ? 'Pause' : 'Resume') + ' the whole city (Space)' : '';
+    if (on && document.activeElement !== $('speed') && $('speed').querySelector('[value="' + LV.delay_ms + '"]')) $('speed').value = LV.delay_ms;
+    $('keys').innerHTML = (on ? 'Space pause' : 'Space play') + ' &middot; &larr;&rarr; step &middot; click a sector to open it';
+  }
+  function liveLook() {                         /* the city as far as it has come */
+    return getJSON('/api/cities/live').then(function (n) {
+      if (n.state === 'done') return read(n.city);   /* it ended just before we came */
+      if (n.state === 'error') throw new Error(n.message || 'The city run ended early.');
+      if (n.tick < 0) return new Promise(function (ok) { setTimeout(ok, 100); }).then(liveLook);
+      return getJSON('/api/cities/live?all=1').then(function (c) { LV = n; return c.place ? outlines(c) : c; });
+    });
+  }
+  function liveNews(n) {
+    var follow = T >= END;
+    n.sectors.forEach(function (s, i) {
+      var S = C.sectors[i]; S.teams.length = Math.min(S.teams.length, n.first); S.teams = S.teams.concat(s.teams);
+      S.now = s.now; S.worksites = s.worksites; S.reports = s.reports; S.last_tick = n.tick;
+    });
+    LV = n; END = n.tick; liveControls(); if (follow) T = END; render();
+  }
+  function liveFollow() {
+    if (!LV) return; var t0 = performance.now(), had = END - END % C.every;
+    getJSON('/api/cities/live?since=' + had + '&v=' + LV.version).then(function (n) {
+      if (n.city !== C.id) { location.reload(); return; }   /* another live city has begun since */
+      if (n.state === 'done' || n.state === 'error') { liveEnd(n); return; }
+      liveNews(n); setTimeout(liveFollow, Math.max(0, 90 - (performance.now() - t0)));   /* at most some 11 redraws a second */
+    }).catch(function () { LV.paused = true; liveControls(); $('tick').textContent = 'The app stopped answering'; LV = null; });
+  }
+  function liveEnd(n) {                         /* saved: from here on it is an ordinary recorded city */
+    if (n.state === 'error') { LV = null; liveControls(); $('tick').textContent = n.message || 'The city run ended early.'; return; }
+    read(n.city).then(function (city) {
+      var at = T;
+      city.sectors.forEach(function (S, i) { S.real = S.real || C.sectors[i].real; S.rows = C.sectors[i].rows; S.links = C.sectors[i].links; C.sectors[i] = Object.assign(C.sectors[i], S); });
+      city.sectors = C.sectors; LV = null; show(city, true, n.message); liveControls(); setTick(at);
+    }).catch(function (e) { $('tick').textContent = e.message; });
+  }
+  function liveShow(fresh) {
+    $('speed').onchange = function () { tell('speed', { tick_delay_ms: +this.value }); };
+    $('toLive').onclick = function () { setTick(END); };
+    $('end').onclick = function () { LV.stopping = true; this.disabled = true; tell('stop'); };
+    return liveLook().then(function (city) {
+      return function () {
+        if (!LV) { show(city); return; }
+        try { history.replaceState(null, '', '/city?live'); } catch (e) { /* a sandboxed frame */ }
+        show(city); liveControls(); liveFollow();
+        if (fresh && LV.paused) tell('resume');   /* it waited for us at its first tick */
+      };
+    });
+  }
+
   function read(id) {
     return fetch(STATIC ? STATIC.data : '/api/cities/' + encodeURIComponent(id)).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -325,12 +397,17 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   function run() {
     var want = { seed: parseInt(Q.get('seed'), 10), ticks: parseInt(Q.get('ticks'), 10) || 1200, fault_profile: Q.get('faults') || 'causal', size: 3,
       link_loss: Q.get('loss') === null || Q.get('loss') === '' ? null : +Q.get('loss'), place: Q.get('map') || null };
+    var pace = { 0: 1000, 1: 200, 2: 100, 3: 40 }[Q.get('speed')] || null;   /* &speed=0..3, as on the sim page: live. Without it: simulate first, then show */
+    if (pace) want.tick_delay_ms = pace;
     $('msg').hidden = true;
-    var L = RNLoader.open({ kind: 'Several sectors', name: want.place ? 'Real place' : null, city: want.place ? null : want.seed, steps: [{ label: 'Simulating nine sectors', weight: 85, worst: 3000 }, { label: 'Putting the city together', weight: 15, worst: 900 }] });
+    var L = RNLoader.open({ kind: 'Several sectors', name: want.place ? 'Real place' : null, city: want.place ? null : want.seed, steps: pace ? [{ label: 'Starting nine simulators', weight: 60, worst: 1500 }, { label: 'Putting the city together', weight: 40, worst: 900 }] : [{ label: 'Simulating nine sectors', weight: 85, worst: 3000 }, { label: 'Putting the city together', weight: 15, worst: 900 }] });
     var stop = $('stop'), stopping = false, over = false;
-    var fail = function (m) { over = true; stop.hidden = true; L.fail(m, '/landing#connect', 'Back to the setup'); };
-    var same = function (p) { return p && p.seed === want.seed && p.ticks === want.ticks && p.fault_profile === want.fault_profile && p.link_loss === want.link_loss && (p.place || null) === want.place; };
+    var fail = function (m, href, text) { over = true; stop.hidden = true; L.fail(m, href || '/landing#connect', text || 'Back to the setup'); };
+    var same = function (p) { return p && p.seed === want.seed && p.ticks === want.ticks && p.fault_profile === want.fault_profile && p.link_loss === want.link_loss && (p.place || null) === want.place && !p.tick_delay_ms === !pace; };
     stop.onclick = function () { stopping = true; stop.disabled = true; stop.textContent = 'Stopping…'; fetch('/api/cities/run', { method: 'DELETE', headers: JSON_H, body: '{}' }); };
+    function join() {
+      liveShow(true).then(function (open) { L.done(0, 'all at T+0'); L.done(1, '90 teams'); return L.finish().then(open); }).catch(function (e) { fail(e.message); });
+    }
     function follow() {
       fetch('/api/cities/run', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
         if (over) return;
@@ -344,13 +421,15 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     }
     fetch('/api/cities/run', { method: 'POST', headers: JSON_H, body: JSON.stringify(want) }).then(function (r) { return r.json().then(function (j) { return [r, j]; }); }).then(function (a) {
       /* 409: a city is running already. The same one (this page was reloaded): follow it. Another: say so. */
-      if (a[0].ok || (a[0].status === 409 && same(a[1].params))) follow();
+      if (a[0].ok || (a[0].status === 409 && same(a[1].params))) { if (pace) join(); else follow(); }
+      else if (a[0].status === 409 && a[1].live) fail((a[1].params.place ? 'A real place' : 'City ' + a[1].params.seed) + ' is running live. Stop it there first, or let it finish.', '/city?live', 'Open the live city');
       else fail(a[0].status === 409 ? (a[1].params.place ? 'A real place' : 'City ' + a[1].params.seed) + ' is still being simulated. Try again when it has finished.' : a[1].message || 'The app would not start this city.');
     }).catch(function () { fail('The app did not answer.'); });
   }
 
   if (STATIC && STATIC.back) $('back').href = STATIC.back;
   if (!STATIC && !Q.get('id') && Q.get('seed') !== null) run();
+  else if (!STATIC && Q.get('live') !== null) liveShow(false).then(function (open) { open(); }).catch(function (e) { message(e.message === 'no live city is running' ? 'No city is running live.' : e.message, ['/replay', 'All runs']); });
   else if (!STATIC && !Q.get('id')) message('No city chosen.', ['/replay', 'All runs']);
   else read(Q.get('id')).then(show).catch(function (e) { message(e.message, STATIC ? null : ['/replay', 'All runs']); });
 })();

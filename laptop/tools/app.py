@@ -39,6 +39,7 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 # override acks, team status reports, telemetry frames). app.py used to keep
 # its own copy of the class; there is now only the one in telemetry_bridge.py.
 import city_data
+import city_live
 import city_run
 from telemetry_bridge import TelemetryBridge
 from sim_board_source import SimBoardSource
@@ -655,15 +656,17 @@ def _recording_context(path, preview):
 # --- Cities of several sectors ----------------------------------------------
 # city_run.py runs one simulator per sector and saves each as an ordinary
 # recording plus an index (<id>.city.json); city_data.py reads them back. One
-# city runs at a time, in a background thread the page follows by polling.
+# city runs at a time, in a background thread the page follows by polling:
+# as fast as it can (saved, then shown), or live (city_live.py: on one clock,
+# shown and steered while it runs).
 _city_lock = threading.Lock()
-_city_job = None   # {"state", "done", "total", "params", "city", "message", "cancel"}
+_city_job = None   # {"state", "done", "total", "params", "city", "message", "cancel", "live"}
 CITY_PROFILES = ("causal", "none", "mobility", "communication", "resource", "combined", "random")
 CITY_MAX_TICKS = 7200   # 72 h of mission, as the setup page offers
 
 
 def _city_job_json(job):
-    return {k: job[k] for k in ("state", "done", "total", "params", "city", "message")}
+    return {**{k: job[k] for k in ("state", "done", "total", "params", "city", "message")}, "live": bool(job["params"].get("tick_delay_ms"))}
 
 
 def _run_city_job(job):
@@ -676,6 +679,15 @@ def _run_city_job(job):
         ok, log = build_binary()
         if not ok:
             raise RuntimeError("the simulator could not be built: " + str(log)[-400:])
+        if p["tick_delay_ms"]:
+            live = city_live.LiveCity(p["seed"], p["ticks"], p["fault_profile"], p["link_loss"], BINARY, RECORDINGS_DIR,
+                                      size=p["size"], place=p["place"], delay_ms=p["tick_delay_ms"])
+            job["city"], job["live"] = live.index["id"], live
+            if job["cancel"].is_set():   # stopped before there was anything to stop
+                live.stop()
+            live.run()
+            job["state"], job["message"] = live.state, live.message
+            return
         index = city_run.run_city(p["seed"], p["ticks"], p["fault_profile"], p["link_loss"], BINARY, RECORDINGS_DIR,
                                   size=p["size"], progress=progress, cancel=job["cancel"], place=p["place"])
         job["city"], job["state"] = index["id"], "reading"
@@ -708,7 +720,8 @@ def api_city(city_id):
 @app.route("/api/cities/run", methods=["GET", "POST", "DELETE"])
 def api_city_run():
     """GET: the city run in progress, or the last one. POST {seed, ticks,
-    fault_profile, link_loss, size, place}: start one; place is a real place's
+    fault_profile, link_loss, size, place, tick_delay_ms}: start one, live if
+    tick_delay_ms (20-60000) is given; place is a real place's
     id (city_run.load_place) or null for a generated city (409 with the running one if
     there is one). DELETE: stop it; a stopped city saves nothing."""
     global _city_job
@@ -719,6 +732,8 @@ def api_city_run():
         job = _city_job
         if job is None or job["state"] != "running":
             return jsonify({"status": "error", "message": "no city is running"}), 409
+        if job["live"]:
+            job["live"].stop()
         job["cancel"].set()
         return jsonify({"status": "ok"})
     data = _json_object_body()
@@ -728,15 +743,18 @@ def api_city_run():
         params = {"seed": int(data.get("seed", 1)), "ticks": int(data.get("ticks", 1200)), "size": int(data.get("size", 3)),
                   "fault_profile": str(data.get("fault_profile", "causal")),
                   "link_loss": None if data.get("link_loss") is None else float(data["link_loss"]),
-                  "place": data.get("place")}
+                  "place": data.get("place"),
+                  "tick_delay_ms": None if data.get("tick_delay_ms") is None else int(data["tick_delay_ms"])}
     except (TypeError, ValueError):
-        return jsonify({"status": "error", "message": "seed, ticks, size and link_loss must be numbers"}), 400
+        return jsonify({"status": "error", "message": "seed, ticks, size, link_loss and tick_delay_ms must be numbers"}), 400
     if not 0 <= params["seed"] <= 0xFFFFFFFF or not 1 <= params["ticks"] <= CITY_MAX_TICKS or params["size"] != 3:
         return jsonify({"status": "error", "message": f"ticks must be 1-{CITY_MAX_TICKS}, seed 0-4294967295 and size 3"}), 400
     if params["fault_profile"] not in CITY_PROFILES:
         return jsonify({"status": "error", "message": "unknown fault profile"}), 400
     if params["link_loss"] is not None and not 0 <= params["link_loss"] <= 1:
         return jsonify({"status": "error", "message": "link_loss must be 0-1"}), 400
+    if params["tick_delay_ms"] is not None and not 20 <= params["tick_delay_ms"] <= 60000:
+        return jsonify({"status": "error", "message": "tick_delay_ms must be 20-60000"}), 400
     if params["place"] is not None:
         real = city_run.load_place(params["place"])
         if real is None or real["size"] != params["size"]:
@@ -745,10 +763,99 @@ def api_city_run():
         if _city_job is not None and _city_job["state"] in ("running", "reading"):
             return jsonify({"status": "error", "message": "another city is still running", **_city_job_json(_city_job)}), 409
         _city_job = {"state": "running", "done": 0, "total": params["ticks"] * params["size"] ** 2, "params": params,
-                     "city": None, "message": None, "cancel": threading.Event()}
+                     "city": None, "message": None, "cancel": threading.Event(), "live": None}
         job = _city_job
     threading.Thread(target=_run_city_job, args=(job,), daemon=True).start()
     return jsonify(_city_job_json(job)), 202
+
+
+def _live_city(running=False):
+    """The live city: the one in progress, or the last one (unless running)."""
+    job = _city_job
+    live = job["live"] if job else None
+    return live if live is not None and (not running or live.state == "running") else None
+
+
+def _json_text(text, status=200):
+    return Response(text, status=status, mimetype="application/json", headers={"Cache-Control": "no-store"})
+
+
+_NO_LIVE_CITY = {"ok": False, "status": "error", "message": "no live city is running"}
+
+
+@app.route("/api/cities/live")
+def api_city_live():
+    """The live city's news (city_live.LiveCity.news): ?since= the last tick the
+    page has, ?v= the last version it saw (then this waits up to 10 s for
+    something newer). ?all=1: the whole city so far, to draw it first."""
+    live, job = _live_city(), _city_job
+    if live is None and job and job["params"]["tick_delay_ms"]:   # asked for, but the simulator is still being built
+        return jsonify({"state": "error" if job["state"] == "error" else "starting", "tick": -1, "message": job["message"]})
+    if live is None:
+        return jsonify(_NO_LIVE_CITY), 404
+    if request.args.get("all"):
+        text = live.static()
+        return _json_text(text) if text else (jsonify({"status": "error", "message": "the city has not begun yet"}), 409)
+    return _json_text(live.news(request.args.get("since", -1, type=int), request.args.get("v", None, type=int), 10))
+
+
+@app.route("/api/cities/live/<what>", methods=["POST"])
+def api_city_live_control(what):
+    """pause, resume, stop, speed {tick_delay_ms}: the whole city. override
+    {sector, team_id, incident_id}, override_clear {sector, team_id}: one team,
+    as /api/run-live/override; the answer comes in that sector's stream."""
+    data = _json_object_body()
+    if data is None:
+        return _bad_json_body()
+    live = _live_city(running=True)
+    if live is None:
+        return jsonify(_NO_LIVE_CITY), 409
+    if what in ("pause", "resume"):
+        live.pause(what == "pause")
+    elif what == "stop":
+        live.stop()
+    elif what == "speed":
+        ms = data.get("tick_delay_ms")
+        if not isinstance(ms, int) or not 20 <= ms <= 60000:
+            return jsonify({"status": "error", "message": "tick_delay_ms must be 20-60000"}), 400
+        live.pace(ms)
+    elif what in ("override", "override_clear"):
+        sector, team, inc = live.sector(data.get("sector")), data.get("team_id"), data.get("incident_id", 0)
+        if sector is None or not isinstance(team, int) or not 0 <= team <= 255 or not isinstance(inc, int) or not 0 <= inc <= 0xFFFFFFFF:
+            return jsonify({"status": "error", "message": "sector, team_id (0-255) and incident_id are needed"}), 400
+        try:
+            sector.order(f"OVERRIDE {live.tick} {team} {inc}" if what == "override" else f"OVERRIDE_CLEAR {live.tick} {team}")
+        except (OSError, ValueError) as exc:
+            return jsonify({"status": "error", "message": f"the sector's simulator did not take it: {exc}"}), 409
+    else:
+        return jsonify({"status": "error", "message": "unknown command"}), 404
+    return jsonify({"ok": True, "status": "ok", "action": what, "paused": live.paused, "tick": live.tick})
+
+
+@app.route("/api/cities/live/<letter>/stream")
+def api_city_live_stream(letter):
+    """One sector of the live city as /api/run-live streams a run: what has
+    happened so far, then each tick as it comes. Starts with its recording's
+    header and what lies around it. The city runs on whether or not anyone
+    watches."""
+    live = _live_city()
+    sector = live.sector(letter) if live else None
+    around = live.static() if sector else None
+    if around is None:
+        return jsonify(_NO_LIVE_CITY), 404
+    first = {"type": "sector", "header": sector.header, "city": live.index["id"], "tick": live.tick, "paused": live.paused,
+             "delay_ms": round(live.delay * 1000), "context": city_data.context(json.loads(around), letter)}
+
+    def generate():
+        yield f"data: {json.dumps(first)}\n\n"
+        for text in sector.follow():
+            yield f"data: {text}\n\n" if text else ": keepalive\n\n"
+        with live.change:                                  # its recording opens once the city is saved
+            live.change.wait_for(lambda: live.state in ("done", "error"), timeout=120)
+        yield f"data: {json.dumps({'type': 'done', 'recording': sector.path.name if live.state == 'done' else None, 'city': live.index['id']})}\n\n"
+
+    return Response(stream_with_context(generate()), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.route("/api/maps/<map_id>")

@@ -65,7 +65,7 @@ void debug_emit_static_map_if_changed(void);
  * lines, validates and applies each one, and prints one OVERRIDEACK
  * JSON line per non-empty line read - every line gets exactly one
  * reply, applied or rejected with a reason (see laptop/debug.c:
- * bad_team, unknown_incident, system_task, incident_finished,
+ * bad_team, unknown_incident, system_task, incident_finished, incident_taken,
  * team_unavailable, stale_tick, future_tick, bad_format,
  * unknown_command). An empty line is the one exception - ignored
  * silently, not a request at all. bad_format is a recognized command

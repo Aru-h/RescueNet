@@ -8,7 +8,9 @@ Runs a 3 x 3 city twice and checks, from the recordings alone (plain geometry, n
   - the sectors do not repeat each other: no two sectors inject the same faults into the same teams at the same ticks
     in the first 20 ticks (where sectors sharing a run seed are identical; later their maps make them drift apart),
     or start their teams in the same places;
-  - the same city replays the same: every sector's lines are identical in the two runs.
+  - the same city replays the same: every sector's lines are identical in the two runs;
+  - a live city (city_live.py) that is left alone is that same city, line for line; stopped early, or when a simulator
+    dies, it keeps what was played, every sector to the same tick.
 Usage: city_selftest.py [--binary ./tron]
 """
 import argparse
@@ -19,6 +21,11 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+
+import city_data
+import city_live
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_DIR = TOOLS_DIR.parent.parent
@@ -57,6 +64,41 @@ def load(path):
 def on_edges(x, y, edges):
     return (('T' in edges and y == 0) or ('B' in edges and y == GRID - 1) or
             ('L' in edges and x == 0) or ('R' in edges and x == GRID - 1))
+
+
+def live_city(binary, out, seed, ticks, meddle=None):
+    """Run a live city as fast as it goes; meddle(city) once it has played 40 ticks. Returns (city, its index or None)."""
+    city = city_live.LiveCity(seed, ticks, 'combined', None, pathlib.Path(binary).resolve(), out, delay_ms=0)
+    th = threading.Thread(target=city.run)
+    th.start()
+    while city.state == 'starting':
+        time.sleep(.01)
+    time.sleep(.2)
+    check(city.tick == 0, 'a live city waits at its first tick until it is told to go')
+    city.pause(False)
+    if meddle:
+        while city.tick < 40 and city.state == 'running':
+            time.sleep(.01)
+        meddle(city)
+    th.join(timeout=120)
+    f = pathlib.Path(out) / f"{city.index['id']}.city.json"
+    return city, json.loads(f.read_text()) if f.exists() else None
+
+
+def check_live(binary, t, recorded, lines, seed, ticks):
+    city, idx = live_city(binary, t / 'live', seed, ticks)
+    same = [s['sector'] for s in idx['sectors'] if load(t / 'live' / s['file'])[2] == lines[s['sector']]]
+    check(city.state == 'done' and same == [s['sector'] for s in recorded['sectors']], f"a live city left alone is the recorded one, line for line ({''.join(same)})")
+
+    def stop(c):
+        c.pause(True)
+        c.stop()                                  # also from a pause
+    for name, meddle, said in (('stopped', stop, None), ('killed', lambda c: c.sector('D').proc.kill(), 'sector D ended early')):
+        city, idx = live_city(binary, t / name, seed, ticks, meddle)
+        got = {s['last_tick'] + 1 for s in city_data.overview(t / name, idx['id'])['sectors']} if idx else None
+        whole = {s['sector'] for s in idx['sectors'] if load(t / name / s['file'])[2][:30] == lines[s['sector']][:30]} if idx else set()
+        check(idx and 40 < idx['ticks'] < ticks == idx['planned_ticks'] and min(got) == idx['ticks'] and len(whole) == 9 and (said is None and got == {idx['ticks']} or said and said in city.message),
+              f"{name} early, it keeps what was played ({idx and idx['ticks']} of {ticks} ticks; {city.message or 'no error'})")
 
 
 def main():
@@ -106,6 +148,7 @@ def main():
         sec2 = {s['sector']: s for s in idx2['sectors']}
         diff = [L for L in sec if load(d1 / sec[L]['file'])[2] != load(d2 / sec2[L]['file'])[2]]
         check(not diff, f"the same city replays the same: every sector identical in two runs ({diff or 'all nine'})")
+        check_live(a.binary, pathlib.Path(t), idx1, {L: v[2] for L, v in data.items()}, seed, ticks)
 
     if failures:
         print(f'\n{len(failures)} city check(s) failed')

@@ -1,6 +1,22 @@
 # Changelog
 
 
+## Live cities of nine sectors
+
+- **3 x 3 cities run live**, generated or Antakya: nine simulators on one clock (`laptop/tools/city_live.py`), up to 15 minutes
+  of mission a second. The city view follows them, with pause, pace, looking back and stop. "Simulate first" in the setup
+  is the way it was before: as fast as the computer can, then watch.
+- **Any sector opens live** on the sim page while the other eight carry on: what has happened so far, then every tick, with
+  orders to its teams. Pause, pace and stop there are for the whole city, and say so.
+- **Stop keeps what was played**, every sector to the same tick; the city then says that it was stopped and how many orders
+  were given by hand. If a simulator dies, what was played until then is saved too.
+- A live city that is left alone is line for line the recorded one. It carries on when its page is closed: the run list
+  leads back to it (`/city?live`). One city runs at a time. Sectors still do not hear from each other.
+- **An order that cannot hold is refused.** If the system gives a worksite to another team in the moment an order for it
+  arrives, the simulator now answers `incident_taken` and the page says so. It used to answer "applied" and drop the
+  order: about 2 in 100 of the orders the page can offer. Recorded orders replay as before.
+- Checks: `make check-city-run` (live, stopped, and with a simulator killed) and a live city in `make check-sim-e2e`.
+
 ## Realistic faults in the setup
 
 - **"Realistic" is a new choice under What goes wrong, and the default** for new runs and cities (`city_run.py` too): the

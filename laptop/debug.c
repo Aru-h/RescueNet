@@ -360,7 +360,7 @@ static int live_override_team_unavailable(uint8_t team_id)
 
 /* One OVERRIDEACK JSON line per request - reason is NULL (prints as
  * JSON null) on success, one of bad_team/unknown_incident/
- * system_task/incident_finished/team_unavailable/stale_tick/
+ * system_task/incident_finished/incident_taken/team_unavailable/stale_tick/
  * future_tick on rejection. effective_tick is always the tick this was actually
  * processed on (== requested_tick on success in practice, since a
  * stale/future mismatch is itself a rejection) - laptop/tools/app.py
@@ -508,6 +508,15 @@ static void live_override_process_line(const char *line, uint32_t tick)
         if(inc->status == (uint8_t)INC_RESOLVED)
         {
             live_override_emit_ack((uint32_t)requested_tick, tick, (uint8_t)team_id, (uint32_t)incident_id, 0, "incident_finished");
+            return;
+        }
+        /* Another team has it already (often it was assigned while the request was on its way): the pin would be
+         * dropped on the next pass (cbba_apply_override_pin() keeps one only while the incident is INC_OPEN), so
+         * "applied" would promise something that does not happen. A scripted replay still goes through as it was
+         * recorded, so that older recordings rebuild unchanged. */
+        if(!s_override_quiet && inc->status != (uint8_t)INC_OPEN && inc->assigned_team != (uint8_t)team_id)
+        {
+            live_override_emit_ack((uint32_t)requested_tick, tick, (uint8_t)team_id, (uint32_t)incident_id, 0, "incident_taken");
             return;
         }
 

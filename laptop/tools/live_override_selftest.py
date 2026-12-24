@@ -193,6 +193,48 @@ def _pin_and_watch_to_ending(label, seed, team_id, target_id, ticks=600):
             proc.kill()
 
 
+def run_incident_taken_check(tries=12):
+    """(11) An order for a worksite another team already has is refused as incident_taken, not accepted and then dropped;
+    one for a worksite still open is applied and holds. Each order goes out the moment its frame arrives."""
+    proc = subprocess.Popen([str(BINARY), "1041", "1", "400", "--live", "--tick-delay-ms=15"], cwd=REPO_ROOT,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    seen, wrong, asked, pending = {"incident_taken": 0, "applied": 0}, [], set(), None
+    try:
+        for line in proc.stdout:
+            if line.startswith("OVERRIDEACK ") and pending:
+                ack = json.loads(line[len("OVERRIDEACK "):])
+                pending["ack"], pending["until"] = ack, ack["effective_tick"] + 4
+            if not line.startswith("LIVEFRAME "):
+                continue
+            f = json.loads(line[len("LIVEFRAME "):])
+            if pending and pending.get("ack"):
+                inc = next((i for i in f["incidents"] if i["id"] == pending["inc"]), None)
+                tm = next(t for t in f["teams"] if t["id"] == pending["team"])
+                held = bool(tm["override"] and tm["override_incident_id"] == pending["inc"]) or bool(inc and inc["assigned_team"] == pending["team"])
+                if held or f["tick"] >= pending["until"]:
+                    said = pending["ack"]["reason"] or pending["ack"]["result"]
+                    if said in seen:
+                        seen[said] += 1
+                        if held != (said == "applied"):
+                            wrong.append((f["tick"], pending["team"], pending["inc"], said))
+                    pending = None
+            if pending is None and f["tick"] > 30:
+                if sum(seen.values()) >= tries and all(seen.values()):
+                    break
+                want = 1 if seen["incident_taken"] <= seen["applied"] else 0      # a taken one, then an open one, and so on
+                pick = next(((t["id"], i["id"]) for i in f["incidents"] for t in f["teams"]
+                             if i["pool"] == 0 and i["status"] == want and (t["id"], i["id"]) not in asked and i["assigned_team"] != t["id"]
+                             and t["status"] == 2 and not t["degraded"] and max(t["consensus_tier"]) < 2), None)
+                if pick:
+                    asked.add(pick)
+                    pending = {"team": pick[0], "inc": pick[1]}
+                    send(proc, f"OVERRIDE {f['tick']} {pick[0]} {pick[1]}\n")
+        check(all(seen.values()) and not wrong, f"(11) 'applied' holds and a worksite another team has is refused as incident_taken ({seen}; wrong: {wrong or 'none'})")
+    finally:
+        proc.kill()
+        proc.wait()
+
+
 def run_incident_resolve_autoclear_check():
     """Two deterministic replacements for the old opportunistic
     "incident resolved while pinned" check, both pinning an AVAILABLE
@@ -440,6 +482,7 @@ def main():
 if __name__ == "__main__":
     main()
     run_incident_resolve_autoclear_check()
+    run_incident_taken_check()
 
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURE(S):")

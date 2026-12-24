@@ -107,7 +107,7 @@ Audience: anyone running, presenting or judging the single-board STM32N6570-DK b
 
 11. **System tasks (sector sweeps, equipment runs) can't be override targets.** The shared pin check in `core/cbba.c` only searches real incidents, so a pin onto a system task would silently clear on the next tick. The simulation path rejects these with reason `system_task`, and the sim page doesn't offer them as drop targets. **Open gap:** the board's USART1 override path has no such check; a board-side override onto a system task silently clears on the next tick.
 
-12. **Override rejections use only what the system itself knows.** A team is refused as `team_unavailable` only if the system has marked it degraded or peer consensus has raised it to the ELEVATED tier. Hidden (not yet detected) faults are never used, so an override onto a team with an undetected fault is accepted. This is deliberate: the reject reason must not leak ground truth.
+12. **Override rejections use only what the system itself knows.** A team is refused as `team_unavailable` only if the system has marked it degraded or peer consensus has raised it to the ELEVATED tier. Hidden (not yet detected) faults are never used, so an override onto a team with an undetected fault is accepted. This is deliberate: the reject reason must not leak ground truth. A worksite that another team already has is refused as `incident_taken`: its pin would be dropped on the next pass, so accepting it would promise something that does not happen.
 
 13. **Windows stdin support is untested.** The non-blocking stdin reader has a Windows branch (`PeekNamedPipe`), but it is not covered by the test suite. macOS and Linux are the tested platforms.
 

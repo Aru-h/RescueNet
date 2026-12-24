@@ -856,7 +856,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   $('#speed').onchange = function () {
     if (playing) play(true);
     /* a live simulator run: the simulator itself goes faster or slower from its next tick */
-    if (LIVE && !LIVE.board) fetch('/api/run-live/speed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tick_delay_ms: DELAYS[this.selectedIndex] || 200 }) });
+    if (LIVE && !LIVE.board) fetch(liveUrl('speed'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tick_delay_ms: DELAYS[this.selectedIndex] || 200 }) });
   };
   (function () {
     var sc = $('#scrub'), drag = false;
@@ -1082,7 +1082,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
      refused with a reason) and the pin shows on every frame after (teams[].override). Release clears it. */
   var REFUSED = {
     bad_team: 'the simulator does not know that team', unknown_incident: 'that incident no longer exists', system_task: 'that is a system errand, not a rescue',
-    incident_finished: 'that worksite is already finished', team_unavailable: 'the system has that team flagged (its peers raised an alarm, or it is degraded) until that clears',
+    incident_finished: 'that worksite is already finished', incident_taken: 'another team has just been assigned to it', team_unavailable: 'the system has that team flagged (its peers raised an alarm, or it is degraded) until that clears',
     stale_tick: 'the run had moved on too far', future_tick: 'the request was ahead of the run', bad_format: 'the request was malformed', unknown_command: 'the simulator did not understand it'
   };
   function refusal(r) { return REFUSED[r] || r || 'no reason given'; }
@@ -1104,7 +1104,8 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     livePost2('override/clear', { team_id: teamId }).catch(function (m) { pending.pop(); ackFor['t' + teamId] = { bad: true, text: m }; redrawCard(); });
   }
   function livePost2(what, body) {   /* the app writes the line to the simulator; the answer comes later as an override_ack */
-    return fetch('/api/run-live/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    if (LIVE.city) body.sector = LIVE.city;
+    return fetch(liveUrl(what), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw (j.message || 'the app refused (' + r.status + ')'); return j; }); });
   }
   /* On the boards: POST /api/board/override writes the frame to the board; whether a board applied it comes back
@@ -1137,7 +1138,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
       .then(function (r) { return r.json().then(function (j) { if (!r.ok || j.status === 'error') throw (j.message || 'the app refused (' + r.status + ')'); return j; }); });
   }
   function overrideAck(a) {
-    var p = pending.shift() || { kind: 'sent', team: a.team_id, inc: a.incident_id };
+    var p = pending.shift() || { kind: a.cmd === 'OVERRIDE_CLEAR' ? 'released' : 'sent', team: a.team_id, inc: a.incident_id };
     var ok = a.result === 'applied', team = a.team_id != null ? a.team_id : p.team;
     RUN.addOverride(ok ? p.kind : 'refused', a.effective_tick, team, p.kind === 'released' ? null : (a.incident_id != null ? a.incident_id : p.inc), ok ? null : a.reason);
     var key = p.kind === 'released' ? 't' + team : 'w' + (p.wid || RUN.seen[p.inc]);
@@ -1237,16 +1238,16 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     var m = $('#secMenu'), row = function (key, name, txt, sel) { return '<button type="button" role="option" data-k="' + key + '" aria-selected="' + !!sel + '"><b>' + name + '</b><span>' + txt[0] + '</span><small>' + txt[1] + '</small></button>'; };
     var h = '<div class="grp">Simulated in this run</div>' + row('all', RUN.sector(), ['Sector ' + RUN.sector(), innerStats()], true);
     var c = RUN.header && RUN.header.city;   /* a recorded sector of a city: the others open at the same moment */
-    if (c && !LIVE && c.size > 1) {
+    if (c && (!LIVE || LIVE.city) && c.size > 1) {
       h += '<div class="grp">The other sectors of this city</div>';
-      for (var i = 0; i < c.size * c.size; i++) { var L = String.fromCharCode(65 + i); if (L !== c.sector) h += row(L, L, ['Sector ' + L, 'Open at ' + tplus(D.tick)], false); }
+      for (var i = 0; i < c.size * c.size; i++) { var L = String.fromCharCode(65 + i); if (L !== c.sector) h += row(L, L, ['Sector ' + L, LIVE ? 'Open it live' : 'Open at ' + tplus(D.tick)], false); }
     }
     m.innerHTML = h; m.hidden = false; $('#secBtn').setAttribute('aria-expanded', 'true');
     m.querySelectorAll('button').forEach(function (b) {
       b.onclick = function () {
         var k = b.dataset.k; m.hidden = true; $('#secBtn').setAttribute('aria-expanded', 'false');
         if (k === 'all') setFocus();
-        else location.href = window.RN_STATIC ? RN_STATIC.sectorHref({ sector: k }, D.tick) : '/sim?run=' + encodeURIComponent(c.id + '_sector' + k + '.jsonl.gz') + '&t=' + D.tick;
+        else location.href = LIVE ? '/sim?live=' + k : window.RN_STATIC ? RN_STATIC.sectorHref({ sector: k }, D.tick) : '/sim?run=' + encodeURIComponent(c.id + '_sector' + k + '.jsonl.gz') + '&t=' + D.tick;
       };
     });
   }
@@ -1400,7 +1401,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   }
   $('#briefGo').onclick = startBriefed;
   /* from a sector, back to its city at the moment on screen */
-  function cityBack(t) { var c = RUN && RUN.header && RUN.header.city; if (c) $('.back').href = window.RN_STATIC ? RN_STATIC.cityHref(t) : '/city?id=' + encodeURIComponent(c.id) + '&t=' + t; }
+  function cityBack(t) { var c = RUN && RUN.header && RUN.header.city; if (c) $('.back').href = window.RN_STATIC ? RN_STATIC.cityHref(t) : LIVE && LIVE.city ? '/city?live' : '/city?id=' + encodeURIComponent(c.id) + '&t=' + t; }
   /* a real place says what is known about it, what is assumed, and whose data it is: in the legend, with the credit on the map */
   function placeNote() {
     $('#placeCredit').hidden = $('#placeNote').hidden = !PLACE; if (!PLACE) return;
@@ -1415,12 +1416,12 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     var hd = RUN.header || {}, hrs = RUN.length() * TICK_S / 3600, loss = hd.link_loss;
     var demo = /^demo_/.test(RUN_NAME || ''), sec = hd.city ? 'Sector ' + RUN.sector() : null;   /* one sector of a city (city_run.py) */
     if (sec) { $('#secBtn').innerHTML = 'Sector · ' + RUN.sector() + ' &#9662;'; $('.back').innerHTML = '&larr; ' + (hd.map ? 'All sectors' : 'City ' + (+hd.seed)); cityBack(0); }
-    $('#runName').textContent = LIVE ? (LIVE.board ? 'Board mission' : 'Live run') : demo ? 'Demo mission' : sec || 'Recorded run';
-    if (hd.map) $('#runName').textContent = (LIVE ? 'Live run · ' : '') + (sec ? hd.map.title.split(',')[0] + ' · ' + sec : hd.map.title);   /* the sector of a city: the short name, so the facts still fit */
+    $('#runName').textContent = LIVE ? (LIVE.board ? 'Board mission' : sec ? 'Live · ' + sec : 'Live run') : demo ? 'Demo mission' : sec || 'Recorded run';
+    if (hd.map) $('#runName').textContent = (LIVE ? (sec ? 'Live · ' : 'Live run · ') : '') + (sec ? hd.map.title.split(',')[0] + ' · ' + sec : hd.map.title);   /* the sector of a city: the short name, so the facts still fit */
     $('#runFacts').innerHTML = [LIVE && LIVE.board ? 'On the boards' : hd.map ? 'Simulated rescue' : 'Simulated city', (Math.round(hrs * 10) / 10) + ' h', FAULTS[hd.fault_profile] || (hd.fault_profile ? hd.fault_profile + ' faults' : 'Faults unknown'),
       LIVE && LIVE.board ? (hd.time_scale === 1 ? 'Real time' : hd.time_scale + '\u00d7 real time') : (loss == null ? '5%' : Math.round(loss * 100) + '%') + ' radio loss',
       (hd.map ? 'Run ' : 'City ') + (hd.seed == null ? '?' : hd.seed)].join(' &middot; ');
-    document.title = 'RescueNet · ' + (LIVE ? (LIVE.board ? 'Board mission' : 'Live run') : demo ? 'Demo mission' : (sec ? sec + ' · ' : '') + (hd.map ? hd.map.title : 'City ' + hd.seed));
+    document.title = 'RescueNet · ' + (LIVE && !sec ? (LIVE.board ? 'Board mission' : 'Live run') : demo ? 'Demo mission' : (LIVE ? 'Live · ' : '') + (sec ? sec + ' · ' : '') + (hd.map ? hd.map.title : 'City ' + hd.seed));
     placeNote();
     var t0 = LIVE ? NaN : parseInt(PARAMS.get('t'), 10);
     D = RUN.at(isNaN(t0) ? RUN.first() : t0); W = D.W; H = D.H; SZ = W;
@@ -1443,7 +1444,9 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   var endNote = '';                      /* after a live run: 'saved', or why it ended */
   var DELAYS = [1000, 200, 100, 40];     /* ms a tick for each speed choice: 36 s, 3, 6 or 15 min of mission a second */
   var drawQueued = false;
-  function livePost(what) { return fetch('/api/run-live/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); }
+  /* one sector of a live city: its own orders, but the clock (pause, pace, stop) is the whole city's */
+  function liveUrl(what) { return LIVE && LIVE.city ? '/api/cities/live/' + what.replace('/', '_') : '/api/run-live/' + what; }
+  function livePost(what) { return fetch(liveUrl(what), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); }
   function liveControls() {
     var on = !!LIVE;
     $('#stopBtn').hidden = !on; $('#toLive').hidden = !on || LIVE.follow;
@@ -1454,6 +1457,9 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     $('#playBtn').disabled = !!(on && LIVE.board);
     $('#playBtn').innerHTML = on && !paused ? '&#10074;&#10074;' : '&#9654;';
     $('#playBtn').title = on ? (LIVE.board ? 'A board mission runs at its own pace' : paused ? 'Resume the simulation (Space)' : 'Pause the simulation (Space)') : (playing ? 'Pause (Space)' : 'Play (Space)');
+    var whole = !!(on && LIVE.city);   /* the clock is shared by all sectors: say so */
+    $('#stopBtn').innerHTML = '&#9632; ' + (whole ? 'Stop the city' : 'Stop'); $('#stopBtn').title = whole ? 'End all sectors here; what ran so far is kept as a recorded city' : 'End the run here; what ran so far is kept as a recording';
+    if (whole) { $('#playBtn').title = (paused ? 'Resume' : 'Pause') + ' the whole city (Space)'; $('#speed').title = 'Mission time per real second, for the whole city'; }
     if (D) $('#clockSub').textContent = clockText();
   }
   function liveToggle() {
@@ -1478,6 +1484,10 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   }
   function liveEvent(ev) {
     if (!LIVE) return;
+    if (ev.type === 'sector') { joinSector(ev); return; }
+    if (LIVE.hold) { LIVE.hold.push(ev); return; }   /* the real streets are still on their way */
+    if (ev.type === 'clock') { liveClock(ev); return; }
+    if (ev.type === 'override_was') { RUN.addOverride(ev.order.cmd === 'OVERRIDE_CLEAR' ? 'released' : 'sent', ev.order.effective_tick, ev.order.team_id, ev.order.cmd === 'OVERRIDE_CLEAR' ? null : ev.order.incident_id); return; }
     if (LIVE.takeover && LIVE.state === 'starting') {
       if (ev.type === 'ff_progress') { $('#clockSub').textContent = 'Rebuilding the run up to tick ' + ev.target + '… ' + ev.tick; return; }
       if (ev.type === 'takeover_error' || ev.type === 'error') { takeoverFail(ev.message || 'the app refused'); return; }
@@ -1493,6 +1503,11 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     else if (ev.type === 'static_map') RUN.add('STATICMAP', ev.map);
     else if (ev.type === 'frame') {
       RUN.add('LIVEFRAME', ev.frame);
+      if (LIVE.city && LIVE.state === 'starting') {   /* a city that has been running: open once we have caught up with it */
+        if (ev.frame.tick < LIVE.join.tick) { loaderStep(0, Math.min(.999, ev.frame.tick / LIVE.join.tick), 'tick ' + ev.frame.tick); return; }
+        LIVE.state = LIVE.join.paused ? 'paused' : 'running'; loaderStep(0, 1, 'tick ' + ev.frame.tick); start(); setTick(RUN.last());
+        loaderStep(1, 1, PLACE ? 'real streets' : 'its neighbours'); loaderFinish(); return;
+      }
       if (LIVE.state === 'starting' && !LIVE.takeover) {
         LIVE.state = 'running'; start();
         /* a new simulator run waits at its first tick (behind the loading screen) for the briefing's Start */
@@ -1525,12 +1540,33 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   function liveEnd(recording, msg) {
     if (!LIVE) return;
     if (LIVE.takeover && LIVE.state === 'starting') { takeoverFail(msg || 'the app stopped before the run was ready'); return; }
+    if (LIVE.hold) { LIVE.hold.push({ type: 'done', recording: recording }); return; }
     var wasLive = LIVE.state !== 'starting', follow = LIVE.follow; LIVE = null; liveControls();
     if (!wasLive) { loadFail(msg || 'The simulation ended before its first tick.'); return; }
     if (recording) { RUN_NAME = recording; try { history.replaceState(null, '', location.pathname + '?run=' + encodeURIComponent(recording) + '&t=' + D.tick); } catch (e) { /* a sandboxed frame */ } }
-    $('#runName').textContent = (recording ? 'Finished run' : 'Run ended') + (RUN.header && RUN.header.map ? ' · ' + RUN.header.map.title : '');
+    if (RUN.header && RUN.header.city) $('#runName').textContent = 'Sector ' + RUN.sector() + (recording ? ' · finished' : ' · ended');
+    else $('#runName').textContent = (recording ? 'Finished run' : 'Run ended') + (RUN.header && RUN.header.map ? ' · ' + RUN.header.map.title : '');
     endNote = recording ? 'saved' : msg || '';
     renderTimeline(); setTick(follow ? RUN.last() : D.tick);
+  }
+  /* one sector of a live city: /sim?live=F (GET /api/cities/live/F/stream): what has happened so far, then every tick */
+  function sectorStart(letter) {
+    LIVE = { state: 'starting', follow: true, city: letter, loader: 'sector' }; RUN = RNRun.create();
+    openLoader('Live city', 'Sector ' + letter, null, [{ label: 'Catching up with the city', weight: 70, worst: 2000 }, { label: 'Building the sectors around it', weight: 30, worst: 900 }]);
+    liveStream('/api/cities/live/' + encodeURIComponent(letter) + '/stream', null, function (msg) { loadFail(msg); });
+  }
+  function joinSector(ev) {
+    RUN.header = ev.header; CTXDATA = ev.context; LIVE.join = ev; liveClock(ev);
+    var m = ev.header.map; if (!m) return;
+    LIVE.hold = [];
+    fetch('/api/maps/' + encodeURIComponent(m.id) + '?sha=' + encodeURIComponent(m.sha)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (p) {
+      PLACE = p; if (!LIVE) return; var held = LIVE.hold; LIVE.hold = null; held.forEach(liveEvent);
+    });
+  }
+  function liveClock(ev) {   /* the city's clock was changed, here or on another page */
+    LIVE.join.paused = ev.paused; if (LIVE.state === 'running' || LIVE.state === 'paused') LIVE.state = ev.paused ? 'paused' : 'running';
+    var k = DELAYS.indexOf(ev.delay_ms); if (k >= 0) $('#speed').selectedIndex = k;
+    if (LIVE.state !== 'starting') liveControls();
   }
   function liveStart() {
     var seed = parseInt(PARAMS.get('seed'), 10), ticks = parseInt(PARAMS.get('ticks'), 10) || 1200, faults = PARAMS.get('faults') || 'causal', loss = PARAMS.get('loss');
@@ -1660,6 +1696,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   }
 
   if (!RUN_NAME && PARAMS.get('board') !== null) { boardPanel(); return; }
+  if (!RUN_NAME && PARAMS.get('live')) { sectorStart(PARAMS.get('live')); return; }
   if (!RUN_NAME && PARAMS.get('seed') !== null) { liveStart(); return; }
   if (!RUN_NAME) { loadFail('No run chosen.'); return; }
   var cityOf = (/seed(\d+)/.exec(RUN_NAME) || [])[1];

@@ -387,41 +387,46 @@ def check_override(page):
     start_briefed(page)
     check(page.evaluate("() => document.getElementById('brief').classList.contains('short')"), "the next run of the visit gets a one-line Start bar, not the whole briefing")
     # paused with a worksite still waiting for a team (the system may assign the one seen a moment before the pause)
-    wid = None
-    for _ in range(12):
-        page.wait_for_function("() => { const D = RNSimTest.view(); return D.worksites.some(w => w.status === 0) && D.teams.some(t => t.status === 2 && t.tier[0] < 2 && t.tier[1] < 2); }", timeout=150000)
-        page.click("#playBtn"); page.wait_for_function("() => RNSimTest.live().state === 'paused'", timeout=10000)
-        wid = page.evaluate("() => { const w = RNSimTest.view().worksites.find(w => w.status === 0); return w ? w.id : null; }")
-        if wid:
+    for attempt in range(5):   # the system may give the worksite to another team in the very tick the order arrives
+        wid = None
+        for _ in range(12):
+            page.wait_for_function("() => { const D = RNSimTest.view(); return D.worksites.some(w => w.status === 0) && D.teams.some(t => t.status === 2 && t.tier[0] < 2 && t.tier[1] < 2); }", timeout=150000)
+            page.click("#playBtn"); page.wait_for_function("() => RNSimTest.live().state === 'paused'", timeout=10000)
+            wid = page.evaluate("() => { const w = RNSimTest.view().worksites.find(w => w.status === 0); return w ? w.id : null; }")
+            if wid:
+                break
+            page.click("#playBtn"); page.wait_for_timeout(1500)
+        check(wid is not None, "a worksite waiting for a team to send one to")
+        page.evaluate("(w) => RNSimTest.open('w', w)", wid)
+        buttons = page.evaluate("() => Array.from(document.querySelectorAll('#markCard .send button')).map(b => [+b.dataset.team, b.disabled])")
+        flagged = page.evaluate("() => RNSimTest.view().raw_teams.filter(r => r.degraded || (r.consensus_tier || [0, 0]).includes(2)).map(r => r.id)")
+        check(len(buttons) == page.evaluate("() => RNSimTest.view().teams.length") and all(d for t, d in buttons if t in flagged),
+              f"a live worksite card offers every team; teams the system has flagged are greyed out "
+              f"({'flagged now: ' + str(flagged) if flagged else 'none flagged at this tick, so only the count is checked'})")
+        working = page.evaluate("() => RNSimTest.view().teams.filter(t => t.status === 2).map(t => t.id)")
+        page.keyboard.press("Escape")
+        # drag a team onto the worksite on the flat map (the old dashboard's gesture), then confirm on the card
+        page.click("#vflat"); page.wait_for_timeout(300)
+        pts = _marker_points(page, "flat")
+        target = next((m for m in pts if m["kind"] == "w" and m["ref"] == wid), None)
+        free = [t for t, d in buttons if not d]
+        team = next((m["ref"] for m in pts if m["kind"] == "t" and m["ref"] in working and m["ref"] in free), None)
+        if team is None:
+            team = next(m["ref"] for m in pts if m["kind"] == "t" and m["ref"] in free)
+        check(target is not None, f"the worksite's marker can be dropped on ({wid})")
+        _drag(page, next(m for m in pts if m["kind"] == "t" and m["ref"] == team), target)
+        ask = page.evaluate("() => (document.querySelector('#markCard .ask') || {}).textContent || ''")
+        check(f"Send team {team + 1} here?" in ask, f"dragging team {team + 1} onto {wid} opens its card asking to confirm ({ask!r})")
+        page.click('#markCard [data-a="confirm"]')
+        page.click("#playBtn")
+        page.wait_for_function("() => /goes there next|Not sent/.test((document.querySelector('#markCard .ack') || {}).textContent || '')", timeout=30000)
+        ack = page.evaluate("() => document.querySelector('#markCard .ack').textContent")
+        if "another team has just been assigned" not in ack:
             break
-        page.click("#playBtn"); page.wait_for_timeout(1500)
-    check(wid is not None, "a worksite waiting for a team to send one to")
-    page.evaluate("(w) => RNSimTest.open('w', w)", wid)
-    buttons = page.evaluate("() => Array.from(document.querySelectorAll('#markCard .send button')).map(b => [+b.dataset.team, b.disabled])")
-    flagged = page.evaluate("() => RNSimTest.view().raw_teams.filter(r => r.degraded || (r.consensus_tier || [0, 0]).includes(2)).map(r => r.id)")
-    check(len(buttons) == page.evaluate("() => RNSimTest.view().teams.length") and all(d for t, d in buttons if t in flagged),
-          f"a live worksite card offers every team; teams the system has flagged are greyed out "
-          f"({'flagged now: ' + str(flagged) if flagged else 'none flagged at this tick, so only the count is checked'})")
-    working = page.evaluate("() => RNSimTest.view().teams.filter(t => t.status === 2).map(t => t.id)")
-    page.keyboard.press("Escape")
-    # drag a team onto the worksite on the flat map (the old dashboard's gesture), then confirm on the card
-    page.click("#vflat"); page.wait_for_timeout(300)
-    pts = _marker_points(page, "flat")
-    target = next((m for m in pts if m["kind"] == "w" and m["ref"] == wid), None)
-    free = [t for t, d in buttons if not d]
-    team = next((m["ref"] for m in pts if m["kind"] == "t" and m["ref"] in working and m["ref"] in free), None)
-    if team is None:
-        team = next(m["ref"] for m in pts if m["kind"] == "t" and m["ref"] in free)
-    check(target is not None, f"the worksite's marker can be dropped on ({wid})")
-    _drag(page, next(m for m in pts if m["kind"] == "t" and m["ref"] == team), target)
-    ask = page.evaluate("() => (document.querySelector('#markCard .ask') || {}).textContent || ''")
-    check(f"Send team {team + 1} here?" in ask, f"dragging team {team + 1} onto {wid} opens its card asking to confirm ({ask!r})")
-    page.click('#markCard [data-a="confirm"]')
-    page.click("#playBtn")
-    page.wait_for_function("() => /goes there next|Not sent/.test((document.querySelector('#markCard .ack') || {}).textContent || '')", timeout=30000)
-    ack = page.evaluate("() => document.querySelector('#markCard .ack').textContent")
+        print(f"  (taken by another team at that moment, and the page says so: {ack!r})")
+        page.keyboard.press("Escape")
     check("goes there next" in ack, f"the simulator applies it and the card says so ({ack!r})")
-    page.wait_for_timeout(600)
+    page.wait_for_function("() => { const R = RNSimTest.run(), e = R.events.filter(e => e[1] === 'sent').pop(); return e && R.last() >= e[0] + 2; }", timeout=30000)
     pinned = page.evaluate("""(t) => { const R = RNSimTest.run(), e = R.events.find(e => e[1] === 'sent'); if (!e) return false;
       return R.ticks.filter(k => k >= e[0]).some(k => { const f = R.frame(k), r = f.teams.find(r => r.id === t), i = f.incidents.find(i => i.id === e[5]);
         return (r.override === 1 && r.override_incident_id === e[5]) || (i && i.assigned_team === t); }); }""", team)
@@ -505,7 +510,8 @@ def check_city(page, recordings_dir):
     page.click("#optSim")
     page.click("label:has(input[name=msSize][value='3'])")
     check("Realistic" in page.text_content("#msSum") and "Realistic" in page.text_content("#msFaultNow"), "the setup starts with realistic faults")
-    check(not page.is_visible("#msSpeedBox") and "90" in page.inner_text("#msSum"), "3 x 3 in the setup: 90 teams, and no live speed to choose")
+    check(page.is_visible("#msFirst") and "90" in page.inner_text("#msSum"), "3 x 3 in the setup: 90 teams, live at a pace or simulated first")
+    page.click("#msFirst")
     page.fill("#msSeed", "1041")
     page.click("label:has(input[name=msLen][value=custom])")
     page.fill("#msLenHours", "4")
@@ -613,6 +619,136 @@ def check_city(page, recordings_dir):
     check("stopped" in page.inner_text(".rnl .err").lower() and sorted(os.listdir(recordings_dir)) == before, "Stop ends a city run and leaves no files behind")
 
 
+def _live_rows(page):
+    return page.evaluate("() => [RNCityTest.tick(), Object.fromEntries(Array.from(document.querySelectorAll('#tbl tbody tr')).map(r => [r.dataset.sector, Array.from(r.cells).slice(1).map(c => +c.textContent)]))]")
+
+
+def check_live_city(page, recordings_dir):
+    """Nine sectors live on one clock: watched, paused, one sector opened and steered, stopped, and saved as what was shown."""
+    page.goto("about:blank")
+    page.goto(f"{BASE}/landing#connect")
+    page.wait_for_timeout(1000)
+    page.click("#optSim")
+    page.click("label:has(input[name=msSize][value='3'])")
+    page.click("#msFirst")
+    page.click("label:has(input[name=msSize][value='1'])")
+    check(not page.is_visible("#msFirst") and page.evaluate("() => document.querySelector('input[name=msSpeed]:checked').value") == "1", "one sector is always live: 'Simulate first' goes away with the city")
+    page.click("label:has(input[name=msSize][value='3'])")
+    page.click("label:has(input[name=msSpeed][value='2'])")
+    page.fill("#msSeed", "1041")
+    page.click("#msGo")
+    page.wait_for_url("**/city?seed=1041&ticks=600&faults=causal&speed=2", timeout=20000)
+    page.wait_for_selector(".rnl", timeout=20000)
+    page.wait_for_function("() => !document.querySelector('.rnl') || document.querySelector('.rnl.wait')", timeout=60000)
+    if page.query_selector(".rnl.wait"):
+        n = page.evaluate("() => fetch('/api/cities/live').then(r => r.json())")
+        check(n["tick"] == 0 and n["paused"], "the city waits at its first tick behind the loading screen")
+        page.keyboard.press("Enter")
+    page.wait_for_function("() => window.RNCityTest && RNCityTest.live() && RNCityTest.tick() > 60", timeout=60000)
+    check(page.url.endswith("/city?live") and page.inner_text("#name").lower() == "live · city 1041", f"it runs, and its address is one that can be reloaded ({page.url.split('/')[-1]})")
+
+    page.click("#play")
+    page.wait_for_function("() => RNCityTest.live().paused", timeout=5000)
+    page.wait_for_timeout(300)
+    seen = [_live_rows(page)]
+    page.wait_for_timeout(700)
+    check(_live_rows(page) == seen[0] and "paused" in page.inner_text("#tick").lower(), f"pausing holds all nine sectors at one tick ({seen[0][0]})")
+    check(all(sum(r[3:]) == 10 for r in seen[0][1].values()), "ten teams accounted for in every sector")
+    for _ in range(30):
+        page.keyboard.press("ArrowLeft")
+    seen.append(_live_rows(page))
+    check(seen[1][0] == seen[0][0] - 30 and "looking back" in page.inner_text("#tick").lower(), "the arrows look back while it is live")
+    page.keyboard.press("Space")
+    page.wait_for_function("(t) => RNCityTest.live().tick > t + 5", arg=seen[0][0], timeout=10000)
+    check(page.evaluate("() => RNCityTest.tick()") == seen[1][0], "looking back stays put while the city runs on")
+    page.click("#toLive")
+    page.wait_for_function("() => RNCityTest.tick() === RNCityTest.live().tick", timeout=5000)
+    page.reload()
+    page.wait_for_function("() => window.RNCityTest && RNCityTest.live() && !RNCityTest.live().paused", timeout=20000)
+    check(page.evaluate("() => RNCityTest.tick()") > seen[0][0], "a reload finds the same city, still running")
+
+    # one sector, live, while the others carry on
+    page.click("tr[data-sector=F] a")
+    page.wait_for_url("**/sim?live=F", timeout=20000)
+    dismiss_loader(page)
+    page.wait_for_function("() => window.RNSimTest && RNSimTest.live() && RNSimTest.view().tick > 0", timeout=30000)
+    held = page.evaluate("() => { const R = RNSimTest.run(); return [R.ticks[0], R.ticks.length === R.last() + 1, runName.textContent, RNSimTest.view().worksites.concat(RNSimTest.view().done).every(w => w.id.startsWith('F-'))]; }")
+    check(held == [0, True, "Live · Sector F", True], f"a sector opens live with everything that happened before ({held})")
+    for attempt in range(5):
+        wid = None
+        for _ in range(12):   # as in check_override: paused, with a worksite still waiting and a team that can be sent
+            page.wait_for_function("() => { const D = RNSimTest.view(); return D.worksites.some(w => w.status === 0) && D.teams.some(t => t.status === 2 && t.tier[0] < 2 && t.tier[1] < 2); }", timeout=60000)
+            page.click("#playBtn")
+            page.wait_for_function("() => RNSimTest.live().state === 'paused'", timeout=10000)
+            page.wait_for_timeout(200)
+            wid = page.evaluate("() => { const w = RNSimTest.view().worksites.find(w => w.status === 0); return w ? w.id : null; }")
+            if wid:
+                break
+            page.click("#playBtn")
+            page.wait_for_timeout(800)
+        n = page.evaluate("() => fetch('/api/cities/live').then(r => r.json())")
+        check(n["paused"] and n["tick"] == page.evaluate("() => RNSimTest.view().tick"), f"pausing in a sector pauses the whole city, at the same tick ({n['tick']})")
+        page.evaluate("(w) => RNSimTest.open('w', w)", wid)
+        team = page.evaluate("() => { const b = Array.from(document.querySelectorAll('#markCard .send button')).find(b => !b.disabled); b.click(); return +b.dataset.team; }")
+        if page.query_selector('#markCard [data-a="confirm"]'):
+            page.click('#markCard [data-a="confirm"]')
+        page.click("#playBtn")
+        page.wait_for_function("() => /goes there next|Not sent/.test((document.querySelector('#markCard .ack') || {}).textContent || '')", timeout=30000)
+        ack = page.evaluate("() => document.querySelector('#markCard .ack').textContent")
+        if "another team has just been assigned" not in ack:
+            break
+        page.keyboard.press("Escape")
+    check("goes there next" in ack, f"an order to team {team + 1} of sector F reaches its simulator ({ack[:60]!r})")
+    page.keyboard.press("Escape")
+    page.click("#secBtn")
+    check(page.evaluate("() => Array.from(document.querySelectorAll('#secMenu button')).filter(b => /live/i.test(b.textContent)).length") == 8, "the picker offers the other eight sectors, live")
+    page.keyboard.press("Escape")
+    page.click(".back")
+    page.wait_for_url("**/city?live", timeout=20000)
+    page.wait_for_function("() => window.RNCityTest && RNCityTest.live()", timeout=20000)
+
+    other = page.evaluate("() => fetch('/api/cities/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seed: 7, tick_delay_ms: 100 }) }).then(r => r.status)")
+    check(other == 409, "a second city is refused while this one is live")
+    page.select_option("#speed", "40")
+    page.wait_for_function("() => RNCityTest.live().delay_ms === 40", timeout=5000)
+    a = page.evaluate("() => [RNCityTest.live().tick, performance.now()]")
+    page.wait_for_timeout(2000)
+    b = page.evaluate("() => [RNCityTest.live().tick, performance.now()]")
+    pace = (b[0] - a[0]) / (b[1] - a[1]) * 1000
+    check(pace > 15, f"the pace can be changed while it runs ({pace:.0f} ticks a second of 25)")
+
+    cid = page.evaluate("() => RNCityTest.city.id")
+    page.goto(f"{BASE}/replay")
+    page.wait_for_function("() => !document.getElementById('liveNow').hidden", timeout=20000)
+    said = page.inner_text("#liveNow")
+    page.click("#liveNow a")
+    page.wait_for_function("() => window.RNCityTest && RNCityTest.live()", timeout=20000)
+    check("City 1041 is running live" in said, "the run list says that it is running, and leads back to it")
+
+    page.click("#end")
+    page.wait_for_url(f"**/city?id={cid}*", timeout=60000)
+    page.wait_for_function("() => !RNCityTest.live()", timeout=20000)
+    idx = json.load(open(os.path.join(recordings_dir, f"{cid}.city.json")))
+    check(idx["ticks"] < 600 and idx["planned_ticks"] == 600 and idx["orders"] == 1 and len({s["frames"] for s in idx["sectors"]}) == 1,
+          f"Stop keeps what was played, every sector to the same tick ({idx['ticks']} of 600, {idx['orders']} order)")
+    check("One order was given by hand" in page.inner_text("#prov") and "stopped" in page.inner_text("#facts").lower(), "and the page says it was stopped, and steered")
+    wrong = []
+    for T, rows in seen:
+        for letter, r in rows.items():
+            o, a, d, st = _sector_truth(os.path.join(recordings_dir, f"{cid}_sector{letter}.jsonl.gz"), T if T == seen[0][0] else T - T % 5)
+            ot, at, dt, _ = _sector_truth(os.path.join(recordings_dir, f"{cid}_sector{letter}.jsonl.gz"), T)
+            if r != [ot, at, dt, st[2], st[1], st[3], st[0]]:
+                wrong.append((T, letter, r))
+    check(not wrong, f"what the live page showed is what the recordings hold, at ticks {seen[0][0]} and {seen[1][0]} ({wrong or 'all 126 numbers'})")
+    page.goto(f"{BASE}/sim?run={cid}_sectorF.jsonl.gz&t=20")
+    dismiss_loader(page)
+    page.wait_for_function("() => window.RNSimTest && RNSimTest.view()", timeout=30000)
+    check(page.evaluate("() => RNSimTest.run().events.filter(e => e[1] === 'sent').length") == 1, "the order is an event in the saved sector")
+    page.goto(f"{BASE}/city?live")
+    page.wait_for_function("() => window.RNCityTest || /No city/.test(msgTxt.textContent)", timeout=20000)
+    check(page.evaluate("() => !!window.RNCityTest && !RNCityTest.live()"), "the live address then opens the saved city")
+
+
 def check_place_city(page, recordings_dir):
     """A real place of nine sectors: set up, simulated, drawn with its real outlines, a sector opened, taken over; and a
     sector whose map has changed since is drawn from the run's own blocks."""
@@ -627,6 +763,7 @@ def check_place_city(page, recordings_dir):
     page.check("input[name=msLen][value='200']", force=True)
     page.fill("#msSeed", "3")
     check("Nine" in page.inner_text("#msPlaceNote") and "--place antakya_3x3" in page.inner_text("#msCmd") and "one earthquake" not in page.inner_text("#msSizeNote"), "the setup offers Antakya in nine sectors")
+    page.click("#msFirst")
     page.click("#msGo")
     page.wait_for_url("**/city?*map=antakya_3x3*", timeout=20000)
     page.wait_for_selector(".rnl", timeout=20000)
@@ -864,6 +1001,7 @@ def main():
                              ("city of several sectors", lambda: check_city(page, recordings_dir)),
                              ("a run cut short", lambda: check_cut_short(recordings_dir)),
                              ("a real place", lambda: check_place(page, recordings_dir)),
+                             ("a live city of nine sectors", lambda: check_live_city(page, recordings_dir)),
                              ("a real place of nine sectors", lambda: check_place_city(page, recordings_dir)),
                              ("board mode without a board", lambda: check_board_absent(page))):
                 try:

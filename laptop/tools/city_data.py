@@ -50,44 +50,75 @@ def inside(place):
     return {**{k: v for k, v in place.items() if k != 'around'}, 'water': place['around']['water']}
 
 
+class SectorReader:
+    """One sector's part of the overview, built from its simulator's lines as they come: feed() each line, out() at any
+    moment. The recorded city view and a live one (city_live.py) both read through this, so they cannot disagree."""
+
+    def __init__(self):
+        self.env = self.map = None
+        self.order, self.sites, self.samples, self.reports, self.last, self.now = [], {}, [], [], 0, []
+
+    def feed(self, line):
+        """Take a line in; the frame, if it was one."""
+        if line.startswith('STATICENV ') and self.env is None:
+            self.env = json.loads(line[10:])
+        elif line.startswith('STATICMAP ') and self.map is None:
+            self.map = json.loads(line[10:])
+        elif line.startswith('LIVEFRAME '):
+            return self._frame(json.loads(line[10:]))
+        return None
+
+    def _frame(self, frame):
+        t = self.last = frame['tick']
+        sites, now = self.sites, {i['id']: i for i in frame['incidents']}
+        for i in frame['incidents']:              # numbered in the order teams find them, as on the sim page
+            if i['type'] in LIVE and i.get('discovered') and i['id'] not in sites:
+                self.order.append(i['id'])
+                sites[i['id']] = [len(self.order), i['x'], i['y'], t, [[t, i['status'], i['victims']]]]
+        for iid, w in sites.items():
+            cur = now.get(iid)                    # gone from the frame: finished and cleared away
+            state = [cur['status'], cur['victims']] if cur else [3, 0]
+            if w[4][-1][1:] != state:
+                w[4].append([t] + state)
+        self.now = [[m['x'], m['y'], m['status']] for m in frame['teams']]
+        if t % EVERY == 0:
+            self.samples.append(self.now)
+        if t and t % REPORT == 0:
+            self.reports.append(report(t, sites, frame['teams']))
+        return frame
+
+    def ready(self):
+        return self.env is not None and self.map is not None and bool(self.samples)
+
+    def worksites(self):
+        return [self.sites[i] for i in self.order]
+
+    def static(self, entry):
+        """What never changes during the run. entry: the sector's line in the city index."""
+        roads, water, bridges = parse_map(self.map)
+        buildings = []
+        for b in self.env['buildings']:           # x, y is the footprint's centre cell: store its top-left cell
+            w, h = max(1, b.get('w') or 1), max(1, b.get('h') or 1)
+            buildings.append([b['x'] - w // 2, b['y'] - h // 2, w, h, b.get('damage', 0)])
+        return {**{k: entry[k] for k in ('sector', 'col', 'row', 'offset', 'exit_edges', 'file')},
+                **({'map': entry['map']} if entry.get('map') else {}), 'roads': roads, 'water': water, 'bridges': bridges,
+                'buildings': buildings, 'exits': [[g['x'], g['y']] for g in self.env.get('gateways', [])],
+                'epicenter': self.env.get('epicenter')}
+
+    def out(self, entry):
+        return {**self.static(entry), 'last_tick': self.last, 'worksites': self.worksites(), 'teams': self.samples,
+                'reports': self.reports}
+
+
 def read_sector(path, entry):
     """One sector's part of the overview, from its recording."""
-    env = static_map = None
-    order, sites, samples, reports, last = [], {}, [], [], 0
+    r = SectorReader()
     with gzip.open(path, 'rt') as fh:
         for line in fh:
-            if line.startswith('STATICENV ') and env is None:
-                env = json.loads(line[10:])
-            elif line.startswith('STATICMAP ') and static_map is None:
-                static_map = json.loads(line[10:])
-            elif line.startswith('LIVEFRAME '):
-                frame = json.loads(line[10:])
-                t = last = frame['tick']
-                now = {i['id']: i for i in frame['incidents']}
-                for i in frame['incidents']:      # numbered in the order teams find them, as on the sim page
-                    if i['type'] in LIVE and i.get('discovered') and i['id'] not in sites:
-                        order.append(i['id'])
-                        sites[i['id']] = [len(order), i['x'], i['y'], t, [[t, i['status'], i['victims']]]]
-                for iid, w in sites.items():
-                    cur = now.get(iid)            # gone from the frame: finished and cleared away
-                    state = [cur['status'], cur['victims']] if cur else [3, 0]
-                    if w[4][-1][1:] != state:
-                        w[4].append([t] + state)
-                if t % EVERY == 0:
-                    samples.append([[m['x'], m['y'], m['status']] for m in frame['teams']])
-                if t and t % REPORT == 0:
-                    reports.append(report(t, sites, frame['teams']))
-    if env is None or static_map is None or not samples:
+            r.feed(line)
+    if not r.ready():
         raise ValueError(f'{path.name} holds no run')
-    roads, water, bridges = parse_map(static_map)
-    buildings = []
-    for b in env['buildings']:                    # x, y is the footprint's centre cell: store its top-left cell
-        w, h = max(1, b.get('w') or 1), max(1, b.get('h') or 1)
-        buildings.append([b['x'] - w // 2, b['y'] - h // 2, w, h, b.get('damage', 0)])
-    return {**{k: entry[k] for k in ('sector', 'col', 'row', 'offset', 'exit_edges', 'file')},
-            **({'map': entry['map']} if entry.get('map') else {}), 'last_tick': last, 'roads': roads, 'water': water, 'bridges': bridges, 'buildings': buildings,
-            'exits': [[g['x'], g['y']] for g in env.get('gateways', [])], 'epicenter': env.get('epicenter'),
-            'worksites': [sites[i] for i in order], 'teams': samples, 'reports': reports}
+    return r.out(entry)
 
 
 def index(folder, city_id):

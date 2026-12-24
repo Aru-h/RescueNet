@@ -121,6 +121,7 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
   <h1>Watch a recorded run</h1>
   <p class="lede">Pick a run to replay. Scrub through it, follow a team, and take over at any moment to continue it live.</p>
   <p class="note" id="note" role="status" hidden></p>
+  <p class="note" id="liveNow" hidden><a href="/city?live"></a></p>
   <!-- the key comes from the shared notation (static/shared/rn-notation.js), the same code that draws the maps -->
   <dialog class="legend-dlg" id="legendDlg" aria-labelledby="legendTtl">
     <div class="dlg-head"><h2 class="mono" id="legendTtl">Legend</h2><button type="button" class="dlg-x" id="legendClose" aria-label="Close the legend">&times;</button></div>
@@ -318,7 +319,14 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
       Promise.all(ahead).then(function () { return fetch('/api/cities/' + encodeURIComponent(c.id)); }).then(function (r) { return r.ok ? r.json() : null; }).then(function (o) { if (o) { cv._city = o; if (cv.clientWidth) drawWhole(cv, o); } }).catch(function () {});
     });
   }
-  function loadCities() { return fetch('/api/cities', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : []; }).then(renderCities).catch(function () {}); }
+  /* a city that is running live right now (it carries on when its page is closed) */
+  function loadLive() {
+    return fetch('/api/cities/run', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      var on = j.live && j.state === 'running'; $('#liveNow').hidden = !on;
+      if (on) $('#liveNow').firstElementChild.textContent = (j.params.place ? 'Antakya' : 'City ' + j.params.seed) + ' is running live now. Open it →';
+    }).catch(function () {});
+  }
+  function loadCities() { loadLive(); return fetch('/api/cities', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : []; }).then(renderCities).catch(function () {}); }
 
   function split(list) {
     var feat = [], rest = [];
