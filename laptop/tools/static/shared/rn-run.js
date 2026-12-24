@@ -16,7 +16,8 @@
    number, never by position, so a run that starts later than tick 0 (a take-over) works too.
 
    Worksites: incidents that can hold a live rescue (INSARAG worksites) are numbered A-1, A-2, ... in the order teams
-   find them; the simulated area is sector A. */
+   find them; the simulated area is sector A, or the run's
+   own sector when it is one of a city's (its header's city.sector: E-1, E-2, ...). */
 (function (root) {
   'use strict';
   var LIVE = { 0: 1, 1: 1, 2: 1, 5: 1 };   /* incident types that can hold a live rescue: collapse, confined space, mass casualty, survivor signal */
@@ -60,6 +61,7 @@
     this._prevOrder = null;   /* incident ids, last frame, in its order */
     this.lastTick = null;
   }
+  Run.prototype.sector = function () { var c = this.header && this.header.city; return c && /^[A-Z]$/.test(c.sector) ? c.sector : 'A'; };
   Run.prototype.add = function (tag, obj, raw) {
     var from = this.lastTick == null ? -Infinity : this.lastTick + 1;
     if (tag === 'RECORDING') { this.header = obj; return; }
@@ -83,7 +85,7 @@
     (f.incidents || []).forEach(function (i) {
       cur[i.id] = i.status;
       if (LIVE[i.type] && i.discovered && self.seen[i.id] === undefined) {
-        var wid = 'A-' + (++self.nSeen); self.seen[i.id] = wid; self.incOf[wid] = i.id;
+        var wid = self.sector() + '-' + (++self.nSeen); self.seen[i.id] = wid; self.incOf[wid] = i.id;
         found.push([t, 'found', wid, i.victims]);
       }
     });

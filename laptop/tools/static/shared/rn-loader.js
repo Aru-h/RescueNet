@@ -165,12 +165,12 @@
         finished = true;
         return new Promise(function (res) { resolveFn = res; if (closed) res(); });
       },
-      fail: function (msg, backHref) {
+      fail: function (msg, backHref, backText) {
         cancelAnimationFrame(raf); closed = true; document.removeEventListener('keydown', onKey, true);
         dots(' -- ');
         under.innerHTML = '<b>Not loaded</b>';
         var e = document.createElement('p'); e.className = 'err';
-        e.innerHTML = esc(msg) + (backHref ? ' <a href="' + esc(backHref) + '">Choose another run</a>' : '');
+        e.innerHTML = esc(msg) + (backHref ? ' <a href="' + esc(backHref) + '">' + esc(backText || 'Choose another run') + '</a>' : '');
         el.appendChild(e);
       },
       close: proceed,

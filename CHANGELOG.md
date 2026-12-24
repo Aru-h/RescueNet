@@ -1,5 +1,19 @@
 # Changelog
 
+
+## Cities of several sectors in the app
+
+- **City view** (`/city`): the nine sectors of a recorded 3 x 3 city on one map at any moment, with a table of each
+  sector's worksites and teams (all 90 accounted for), a timeline, and a click into any sector on the sim page.
+- **Setup:** "Size" chooses one live sector or a 3 x 3 city. A city is simulated in the background (`/api/cities/run`)
+  with real progress and a Stop that saves nothing, then opens.
+- **Run list:** cities have their own section; their sectors no longer appear as separate runs.
+- **Sim page:** a city's sector shows its own letter (worksites E-1, E-2, ...), its real neighbouring sectors around it,
+  a link back to the city, and a picker that goes straight to another sector. Take-over on such a recording now
+  regenerates that very sector (offset, sector seed and exits), not the centre one.
+- `city_run.py` records a city atomically (the index is written last; a failed or stopped run leaves nothing), and
+  `city_site/build.py` exports a city as a static, playable site from the app's own pages.
+- Checks: `check-sim-e2e` covers the whole flow and compares the city table with the raw recordings.
 ## Sim page
 
 - `/sim` shows one run's city, teams and worksites at any tick, in 3D or flat, with the city around it faded.

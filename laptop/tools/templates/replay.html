@@ -132,6 +132,11 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     <div class="featured" id="featured"></div>
   </details>
 
+  <details class="sec" id="citySec" open hidden>
+    <summary class="sec-h mono"><span class="ttl"><span id="cityNum">02</span> &middot; Cities of several sectors</span><span class="cnt" id="cityCount"></span><span class="peek" id="cityPeek"></span></summary>
+    <ul class="runs" id="cities"></ul>
+  </details>
+
   <details class="sec" id="runsSec">
     <summary class="sec-h mono"><span class="ttl" id="runsH"><span id="runsNum">02</span> &middot; Your runs</span><span class="cnt" id="runsCount"></span><span class="peek" id="runsPeek"></span></summary>
     <ul class="runs" id="runs"></ul>
@@ -161,6 +166,7 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     f.push(r.link_loss == null ? '5% radio loss (default)' : Math.round(r.link_loss * 100) + '% radio loss');
     f.push(r.model_loaded === true ? 'AI on' : r.model_loaded === false ? 'AI off' : 'AI not recorded');
     if (r.seed != null) f.push('Seed ' + r.seed);
+    if (r.city) f.push('Sector ' + r.city.sector + ' of City ' + r.seed);
     if (r.start_tick) f.push('Continued from ' + clock(r.start_tick));
     return f;
   }
@@ -271,8 +277,43 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     a.append(cv, w, fx, go); a.addEventListener('click', sampleClick); li.appendChild(a); $('#runs').appendChild(li); preview(r, cv, true);
   }
 
+  /* a city of several sectors (city_run.py): one card for the whole city, its map drawn from the city's own overview.
+     Its sectors are ordinary recordings too, but they are reached through the city, so they are left out of Your runs */
+  function drawWhole(canvas, c) {
+    var d = Math.min(2, window.devicePixelRatio || 1), w = canvas.clientWidth || 56, h = canvas.clientHeight || w, x = canvas.getContext('2d'), k = colours(), G = 36;
+    canvas.width = Math.round(w * d); canvas.height = Math.round(h * d); x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = k.bg; x.fillRect(0, 0, w, h);
+    var side = Math.min(w, h) - 10, q = side / (c.size * G); x.translate((w - side) / 2, (h - side) / 2);
+    c.sectors.forEach(function (S) {
+      var X = S.col * G, Y = S.row * G;
+      x.fillStyle = '#1d4263'; S.water.forEach(function (p) { x.fillRect((X + p[0]) * q, (Y + p[1]) * q, q + .5, q + .5); });
+      x.fillStyle = k.fg; S.roads.forEach(function (p) { x.globalAlpha = p[2] > 2 ? .32 : .16; x.fillRect((X + p[0]) * q, (Y + p[1]) * q, q, q); }); x.globalAlpha = 1;
+      S.buildings.forEach(function (b) { RNNotation.building(x, (X + b[0]) * q, (Y + b[1]) * q, b[2] * q, b[3] * q, b[4], k.mute, .4); });
+      x.strokeStyle = k.fg; x.globalAlpha = .5; x.lineWidth = 1; x.strokeRect(X * q, Y * q, G * q, G * q); x.globalAlpha = 1;
+    });
+    x.strokeStyle = '#38a800'; x.lineWidth = 2; x.strokeRect(0, 0, side, side);
+  }
+  var citiesShown = null;
+  function renderCities(list) {
+    var key = list.map(function (c) { return c.id; }).join('|'); if (key === citiesShown) return; citiesShown = key;
+    $('#cities').innerHTML = ''; $('#citySec').hidden = !list.length; $('#runsNum').textContent = list.length ? '03' : '02';
+    $('#cityCount').textContent = list.length + (list.length === 1 ? ' city' : ' cities');
+    $('#cityPeek').textContent = list.map(function (c) { return 'City ' + c.seed; }).join(' · ');
+    list.forEach(function (c) {
+      var li = document.createElement('li'), a = document.createElement('a'); a.className = 'run'; a.href = '/city?id=' + encodeURIComponent(c.id);
+      var cv = document.createElement('canvas'); cv.setAttribute('aria-hidden', 'true');
+      var w = document.createElement('div'); w.className = 'when'; w.textContent = 'City ' + c.seed + ', ' + c.size + ' × ' + c.size + ' sectors';
+      var sm = document.createElement('small'); sm.textContent = when(c); w.appendChild(sm);
+      var fx = document.createElement('div'); fx.className = 'facts mono'; facts(c).filter(function (f) { return !/^Seed /.test(f); }).concat(c.size * c.size * 10 + ' teams').forEach(function (s) { var sp = document.createElement('span'); sp.textContent = s; fx.appendChild(sp); });
+      var go = document.createElement('span'); go.className = 'go mono'; go.textContent = 'Open the city →';
+      a.append(cv, w, fx, go); li.appendChild(a); $('#cities').appendChild(li);
+      Promise.all(ahead).then(function () { return fetch('/api/cities/' + encodeURIComponent(c.id)); }).then(function (r) { return r.ok ? r.json() : null; }).then(function (o) { if (o) { cv._city = o; if (cv.clientWidth) drawWhole(cv, o); } }).catch(function () {});
+    });
+  }
+  function loadCities() { return fetch('/api/cities', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : []; }).then(renderCities).catch(function () {}); }
+
   function split(list) {
     var feat = [], rest = [];
+    list = list.filter(function (r) { return !r.city || r.takeover_from; });   /* a sector someone took over is a run of its own */
     list.forEach(function (r) { var f = FEATURED.filter(function (F) { return F.match.test(r.filename); })[0]; if (f) feat.push([r, f]); else rest.push(r); });
     return { feat: feat, rest: rest };
   }
@@ -305,16 +346,18 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
   $('#legendBtn').addEventListener('click', function () { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); });
   $('#legendClose').addEventListener('click', function () { dlg.close ? dlg.close() : dlg.removeAttribute('open'); });
   dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
-  function render(list) { var p = split(list); renderFeatured(p.feat); renderRuns(p.rest); }
+  function render(list) { var p = split(list); renderFeatured(p.feat); renderRuns(p.rest); if (!sampleMode) loadCities(); }
   /* keep the count live without polling hard: look again when the section is opened, when the page comes back into
      view, and every 20 s while it is showing. The list is a directory listing, so each look is cheap. */
   function refresh() {
     if (sampleMode || document.hidden) return;
+    loadCities();
     fetch('/api/recordings', { cache: 'no-store' }).then(function (res) { return res.ok ? res.json() : null; }).then(function (list) { if (list) renderRuns(split(list).rest); }).catch(function () {});
   }
   /* a closed section has no size to draw into: draw its maps again once it opens, and every map again after a resize */
-  function redrawAll(root) { (root || document).querySelectorAll('canvas').forEach(function (c) { if (c._pv) drawCity(c, c._pv); }); }
+  function redrawAll(root) { (root || document).querySelectorAll('canvas').forEach(function (c) { if (c._pv) drawCity(c, c._pv); else if (c._city) drawWhole(c, c._city); }); }
   $('#runsSec').addEventListener('toggle', function () { if ($('#runsSec').open) { redrawAll($('#runsSec')); refresh(); } });
+  $('#citySec').addEventListener('toggle', function () { if ($('#citySec').open) redrawAll($('#citySec')); });
   var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { redrawAll(); }, 150); });
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('focus', refresh);

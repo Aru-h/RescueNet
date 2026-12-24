@@ -29,8 +29,10 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_DIR = TOOLS_DIR.parent.parent
@@ -65,34 +67,118 @@ def git_commit():
         return 'unknown'
 
 
-def run_sector(binary, city_seed, ticks, fault_profile, link_loss, sector, path, header):
+def model_loaded(binary):
+    """Was this simulator built with the AI fault predictor? (None if it cannot say.)"""
+    try:
+        out = subprocess.run([str(binary), '--model-info'], capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r'model_loaded\D*([01])', out)
+        return None if m is None else m.group(1) == '1'
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+class Cancelled(Exception):
+    """The city run was stopped before it finished."""
+
+
+def run_sector(binary, city_seed, ticks, fault_profile, link_loss, sector, path, header, on_tick=None, cancel=None):
     letter, col, row, ox, oy, edges = sector
-    args = [str(binary), str(city_seed), '1', str(ticks), '--live', '--trace', '--diag', '--tick-delay-ms=0',
-            f'--world-offset={ox},{oy}', f'--sector-seed={header["city"]["sector_seed"]}']
-    if edges:
-        args.append(f'--exit-edges={edges}')
+    args = [str(binary), str(city_seed), '1', str(ticks), '--live', '--trace', '--diag', '--tick-delay-ms=0'] + \
+        sector_args(header['city'])
     if fault_profile and fault_profile != 'none':
         args += ['--fault-profile', fault_profile]
     if link_loss is not None:
         args.append(f'--vbus-loss={link_loss}')
     frames = 0
-    with gzip.open(path, 'wt') as out:
+    # each sector runs in its own scratch folder: the simulator writes side files (datasets) into its working dir
+    with tempfile.TemporaryDirectory(prefix='city_sector_') as work, gzip.open(path, 'wt') as out:
         out.write('RECORDING ' + json.dumps(header) + '\n')
-        # each sector runs in its own scratch folder: the simulator writes side files (datasets) into its working dir
-        work = path.parent / f'.city_work_{path.stem}'
-        work.mkdir(exist_ok=True)
         proc = subprocess.Popen(args, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True)
-        for line in proc.stdout:
-            if line.startswith(RECORDED):
-                out.write(line if line.endswith('\n') else line + '\n')
-                frames += line.startswith('LIVEFRAME ')
-        rc = proc.wait()
-        for f in work.iterdir():
-            f.unlink()
-        work.rmdir()
+        try:
+            for line in proc.stdout:
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                if line.startswith(RECORDED):
+                    out.write(line if line.endswith('\n') else line + '\n')
+                    if line.startswith('LIVEFRAME '):
+                        frames += 1
+                        if on_tick:
+                            on_tick()
+            rc = proc.wait()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
     if rc != 0:
         raise RuntimeError(f'sector {letter}: the simulator exited with {rc} ({" ".join(args)})')
+    if frames != ticks:
+        raise RuntimeError(f'sector {letter}: {frames} of {ticks} ticks recorded')
     return letter, frames
+
+
+def sector_args(city):
+    """The simulator options that make a run this sector of its city (a recording header's "city" block)."""
+    args = [f'--world-offset={int(city["offset"][0])},{int(city["offset"][1])}', f'--sector-seed={int(city["sector_seed"])}']
+    edges = str(city.get('exit_edges') or '')
+    if edges and set(edges) <= set('TBLR'):
+        args.append(f'--exit-edges={edges}')
+    return args
+
+
+def run_city(seed, ticks, fault_profile, link_loss, binary, out, size=3, workers=None, progress=None, cancel=None):
+    """Run a whole city and save it. progress(done_ticks, all_ticks) is called as the sectors run; setting the
+    threading.Event cancel stops it (Cancelled). A city that does not finish leaves nothing behind: the index, which is
+    what makes it a city, is written last. Returns the index."""
+    out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    profile = re.sub(r'[^A-Za-z0-9]+', '', fault_profile or 'none') or 'none'
+    base = f'city{seed}_{size}x{size}_{profile}_{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}'
+    city_id, n = base, 1
+    while (out / f'{city_id}.city.json').exists() or (out / f'{city_id}_sectorA.jsonl.gz').exists():
+        n += 1
+        city_id = f'{base}-{n}'                   # two cities of the same settings started in the same second
+    commit, model = git_commit(), model_loaded(binary)
+    created = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    plan = []
+    for i, s in enumerate(layout(size)):
+        letter, col, row, ox, oy, edges = s
+        header = {'type': 'recording_header', 'seed': seed, 'fault_profile': fault_profile, 'ticks': ticks,
+                  'link_loss': link_loss, 'start_tick': 0, 'git_commit': commit, 'model_loaded': model, 'created': created,
+                  'city': {'id': city_id, 'size': size, 'sector': letter, 'col': col, 'row': row, 'offset': [ox, oy],
+                           'sector_seed': sector_seed(seed, i), 'exit_edges': edges or 'all (hand-over points)'}}
+        plan.append((s, out / f'{city_id}_sector{letter}.jsonl.gz', header))
+
+    cancel = cancel or threading.Event()
+    lock, done, total = threading.Lock(), [0], ticks * len(plan)
+
+    def on_tick():
+        with lock:
+            done[0] += 1
+            now = done[0]
+        if progress:
+            progress(now, total)
+
+    failed = None
+    with ThreadPoolExecutor(max_workers=max(1, min(workers or os.cpu_count() or 1, len(plan)))) as pool:
+        futs = [pool.submit(run_sector, binary, seed, ticks, fault_profile, link_loss, s, p, h, on_tick, cancel) for s, p, h in plan]
+        for f in as_completed(futs):
+            if f.exception() is not None and (failed is None or isinstance(failed, Cancelled)):
+                failed = f.exception()
+                cancel.set()                      # one sector failed: the others are of no use
+    if failed is not None:
+        for s, p, h in plan:
+            p.unlink(missing_ok=True)
+        raise failed
+    index = {'type': 'city', 'id': city_id, 'seed': seed, 'size': size, 'ticks': ticks, 'fault_profile': fault_profile,
+             'link_loss': link_loss, 'git_commit': commit, 'model_loaded': model, 'created': created,
+             'planning': 'independent sectors (each sector its own 10 teams; no team crosses a border)',
+             'sectors': [{**{k: h['city'][k] for k in ('sector', 'col', 'row', 'offset', 'sector_seed', 'exit_edges')},
+                          'file': p.name, 'frames': ticks} for s, p, h in plan]}
+    tmp = out / f'.{city_id}.city.tmp'
+    tmp.write_text(json.dumps(index, indent=1) + '\n')
+    os.replace(tmp, out / f'{city_id}.city.json')
+    return index
 
 
 def main():
@@ -108,38 +194,12 @@ def main():
     a = ap.parse_args()
     if a.size < 1 or a.size % 2 == 0 or a.size * a.size > len(LETTERS):
         ap.error('--size must be odd, 1 to 5')
-
-    out = pathlib.Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
-    profile = re.sub(r'[^A-Za-z0-9]+', '', a.fault_profile or 'none') or 'none'
-    stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
-    city_id = f'city{a.seed}_{a.size}x{a.size}_{profile}_{stamp}'
-    commit = git_commit()
-    sectors = layout(a.size)
-    plan = []
-    for i, s in enumerate(sectors):
-        letter, col, row, ox, oy, edges = s
-        header = {'type': 'recording_header', 'seed': a.seed, 'fault_profile': a.fault_profile, 'ticks': a.ticks,
-                  'link_loss': a.vbus_loss, 'start_tick': 0, 'git_commit': commit,
-                  'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                  'city': {'id': city_id, 'size': a.size, 'sector': letter, 'col': col, 'row': row, 'offset': [ox, oy],
-                           'sector_seed': sector_seed(a.seed, i), 'exit_edges': edges or 'all (hand-over points)'}}
-        plan.append((s, out / f'{city_id}_sector{letter}.jsonl.gz', header))
-
+    if a.ticks < 1:
+        ap.error('--ticks must be at least 1')
     t0 = time.time()
-    with ThreadPoolExecutor(max_workers=max(1, min(a.workers, len(plan)))) as pool:
-        futs = [pool.submit(run_sector, a.binary, a.seed, a.ticks, a.fault_profile, a.vbus_loss, s, p, h) for s, p, h in plan]
-        done = dict(f.result() for f in futs)
-    index = {'type': 'city', 'id': city_id, 'seed': a.seed, 'size': a.size, 'ticks': a.ticks,
-             'fault_profile': a.fault_profile, 'link_loss': a.vbus_loss, 'git_commit': commit,
-             'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-             'planning': 'independent sectors (each sector its own 10 teams; no team crosses a border)',
-             'sectors': [{'sector': h['city']['sector'], 'col': h['city']['col'], 'row': h['city']['row'],
-                          'offset': h['city']['offset'], 'sector_seed': h['city']['sector_seed'],
-                          'exit_edges': h['city']['exit_edges'], 'file': p.name, 'frames': done[h['city']['sector']]}
-                         for s, p, h in plan]}
-    (out / f'{city_id}.city.json').write_text(json.dumps(index, indent=1) + '\n')
-    print(f'{city_id}: {len(plan)} sectors, {a.ticks} ticks each, in {time.time() - t0:.0f} s -> {out}')
+    # the sectors run in scratch folders of their own, so a relative path to the simulator must be made absolute
+    index = run_city(a.seed, a.ticks, a.fault_profile, a.vbus_loss, pathlib.Path(a.binary).resolve(), a.out, a.size, a.workers)
+    print(f"{index['id']}: {len(index['sectors'])} sectors, {a.ticks} ticks each, in {time.time() - t0:.0f} s -> {a.out}")
     for s in index['sectors']:
         print(f"  sector {s['sector']}  offset {s['offset']}  exits {s['exit_edges']:<24} {s['frames']} frames  {s['file']}")
     return 0

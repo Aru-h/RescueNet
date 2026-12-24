@@ -37,6 +37,8 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 # TelemetryBridge is the real-hardware bridge (serial port, handshake,
 # override acks, team status reports, telemetry frames). app.py used to keep
 # its own copy of the class; there is now only the one in telemetry_bridge.py.
+import city_data
+import city_run
 from telemetry_bridge import TelemetryBridge
 from sim_board_source import SimBoardSource
 
@@ -590,6 +592,16 @@ def _recording_context(path, preview):
     if key in _CONTEXT_CACHE:
         return _CONTEXT_CACHE[key]
     ctx = None
+    city = (preview.get("header") or {}).get("city")
+    if isinstance(city, dict):   # a sector of a recorded city: its real neighbours, or none if the city is gone
+        try:
+            whole = city_data.overview(RECORDINGS_DIR, str(city.get("id")))
+            ctx = city_data.context(whole, city.get("sector")) if whole else None
+        except (OSError, EOFError, ValueError, KeyError, TypeError, StopIteration):
+            ctx = None
+        if ctx is not None:
+            _CONTEXT_CACHE[key] = ctx
+        return ctx
     try:
         seed = int((preview.get("header") or {}).get("seed"))
         got = _surroundings(seed)
@@ -600,6 +612,99 @@ def _recording_context(path, preview):
         ctx = None
     _CONTEXT_CACHE[key] = ctx
     return ctx
+
+
+# --- Cities of several sectors ----------------------------------------------
+# city_run.py runs one simulator per sector and saves each as an ordinary
+# recording plus an index (<id>.city.json); city_data.py reads them back. One
+# city runs at a time, in a background thread the page follows by polling.
+_city_lock = threading.Lock()
+_city_job = None   # {"state", "done", "total", "params", "city", "message", "cancel"}
+CITY_PROFILES = ("none", "mobility", "communication", "resource", "combined", "random")
+CITY_MAX_TICKS = 7200   # 72 h of mission, as the setup page offers
+
+
+def _city_job_json(job):
+    return {k: job[k] for k in ("state", "done", "total", "params", "city", "message")}
+
+
+def _run_city_job(job):
+    p = job["params"]
+
+    def progress(done, total):
+        job["done"], job["total"] = done, total
+
+    try:
+        ok, log = build_binary()
+        if not ok:
+            raise RuntimeError("the simulator could not be built: " + str(log)[-400:])
+        index = city_run.run_city(p["seed"], p["ticks"], p["fault_profile"], p["link_loss"], BINARY, RECORDINGS_DIR,
+                                  size=p["size"], progress=progress, cancel=job["cancel"])
+        job["city"], job["state"] = index["id"], "reading"
+        city_data.overview(RECORDINGS_DIR, index["id"])   # so the city view opens at once
+        job["state"] = "done"
+    except city_run.Cancelled:
+        job["state"], job["message"] = "stopped", "The city run was stopped. Nothing was saved."
+    except Exception as exc:  # noqa: BLE001 - whatever went wrong is shown on the page
+        job["state"], job["message"] = "error", str(exc)
+
+
+@app.route("/api/cities")
+def api_cities():
+    """Every recorded city, newest first (city_data.cities)."""
+    return jsonify(city_data.cities(RECORDINGS_DIR))
+
+
+@app.route("/api/cities/<city_id>")
+def api_city(city_id):
+    """One recorded city, ready to draw (city_data.overview)."""
+    try:
+        got = city_data.overview(RECORDINGS_DIR, city_id)
+    except (OSError, EOFError, ValueError, KeyError, TypeError) as exc:
+        return jsonify({"status": "error", "message": f"this city could not be read: {exc}"}), 500
+    if got is None:
+        return jsonify({"status": "error", "message": "city not found"}), 404
+    return jsonify(got)
+
+
+@app.route("/api/cities/run", methods=["GET", "POST", "DELETE"])
+def api_city_run():
+    """GET: the city run in progress, or the last one. POST {seed, ticks,
+    fault_profile, link_loss, size}: start one (409 with the running one if
+    there is one). DELETE: stop it; a stopped city saves nothing."""
+    global _city_job
+    if request.method == "GET":
+        job = _city_job
+        return jsonify(_city_job_json(job) if job else {"state": "none"})
+    if request.method == "DELETE":
+        job = _city_job
+        if job is None or job["state"] != "running":
+            return jsonify({"status": "error", "message": "no city is running"}), 409
+        job["cancel"].set()
+        return jsonify({"status": "ok"})
+    data = _json_object_body()
+    if data is None:
+        return _bad_json_body()
+    try:
+        params = {"seed": int(data.get("seed", 1)), "ticks": int(data.get("ticks", 1200)), "size": int(data.get("size", 3)),
+                  "fault_profile": str(data.get("fault_profile", "combined")),
+                  "link_loss": None if data.get("link_loss") is None else float(data["link_loss"])}
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "seed, ticks, size and link_loss must be numbers"}), 400
+    if not 0 <= params["seed"] <= 0xFFFFFFFF or not 1 <= params["ticks"] <= CITY_MAX_TICKS or params["size"] != 3:
+        return jsonify({"status": "error", "message": f"ticks must be 1-{CITY_MAX_TICKS}, seed 0-4294967295 and size 3"}), 400
+    if params["fault_profile"] not in CITY_PROFILES:
+        return jsonify({"status": "error", "message": "unknown fault profile"}), 400
+    if params["link_loss"] is not None and not 0 <= params["link_loss"] <= 1:
+        return jsonify({"status": "error", "message": "link_loss must be 0-1"}), 400
+    with _city_lock:
+        if _city_job is not None and _city_job["state"] in ("running", "reading"):
+            return jsonify({"status": "error", "message": "another city is still running", **_city_job_json(_city_job)}), 409
+        _city_job = {"state": "running", "done": 0, "total": params["ticks"] * params["size"] ** 2, "params": params,
+                     "city": None, "message": None, "cancel": threading.Event()}
+        job = _city_job
+    threading.Thread(target=_run_city_job, args=(job,), daemon=True).start()
+    return jsonify(_city_job_json(job)), 202
 
 
 @app.route("/api/context/<int:seed>")
@@ -831,6 +936,14 @@ def sim():
     /sim?run=<recording> plays a recorded run (static/shared/rn-run.js
     reads it in the browser); &t=<tick> opens it at that tick."""
     return render_template("sim.html")
+
+
+@app.route("/city")
+def city():
+    """The city view: every sector of one recorded city at any moment.
+    /city?id=<city>&t=<tick> opens one; /city?seed=..&ticks=..&faults=..
+    (&loss=..) runs a new one first (the setup page leads here)."""
+    return render_template("city.html")
 
 
 @app.route("/api/status")
@@ -1600,7 +1713,8 @@ def _live_run_response(args, seed, ticks, fault_profile, link_loss, takeover=Non
                             paused = status == 200
                         recorder = _RecordingWriter(
                             seed, fault_profile, ticks, link_loss,
-                            extra={"takeover_from": {"recording": takeover["source"], "tick": takeover["tick"]}})
+                            extra={"takeover_from": {"recording": takeover["source"], "tick": takeover["tick"]},
+                                   **({"city": takeover["city"]} if takeover.get("city") else {})})
                         for prefix_line in takeover["prefix_lines"] + held_lines:
                             recorder.write_line(prefix_line)
                         del held_lines[:]
@@ -1761,6 +1875,12 @@ def api_replay_takeover():
 
     args = [str(BINARY), str(seed), "1", str(ticks), "--live", "--trace", "--diag",
             f"--tick-delay-ms={tick_delay_ms}", f"--fast-forward={tick}"]
+    city = header.get("city")
+    if isinstance(city, dict):   # one sector of a city: the same place, run seed and exits
+        try:
+            args += city_run.sector_args(city)
+        except (KeyError, IndexError, TypeError, ValueError):
+            return jsonify({"status": "error", "message": "recording has no usable city block"}), 400
     script_file = None
     if script:
         script_file = tempfile.NamedTemporaryFile("w", suffix=".ovr", delete=False)
@@ -1775,6 +1895,7 @@ def api_replay_takeover():
         "tick": tick, "rec_frame": rec_frame, "prefix_lines": prefix_lines, "source": name,
         "warning": warning, "prior_overrides": prior,
         "start_paused": bool(payload.get("start_paused", True)),
+        "city": city if isinstance(city, dict) else None,
         # Read by the simulator once at start-up; deleted when the run ends.
         "script_file": script_file.name if script_file else None,
     }

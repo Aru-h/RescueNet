@@ -488,6 +488,110 @@ def check_links(page):
     check(page.evaluate("() => document.querySelector('.back').getAttribute('href')") == "/replay", "the sim page's back link goes to the run list")
 
 
+def _sector_truth(path, T):
+    """(waiting, active, done, [ready, moving, working, resting]) at tick T, straight from a sector's recording. The
+    city view keeps the teams' places every 5 ticks, so T should be a multiple of 5."""
+    frames = read_frames(path)
+    want = expected_worksites(frames, T)
+    status = [t["status"] for t in next(f for f in frames if f["tick"] == T)["teams"]]
+    return len(want["open"]), len(want["active"]), len(want["complete"]), [status.count(k) for k in range(4)]
+
+
+def check_city(page, recordings_dir):
+    """A city of several sectors, from the setup page to the city view, into a sector and back (docs/REQUIREMENTS.md 6a)."""
+    page.goto("about:blank")
+    page.goto(f"{BASE}/landing#connect")
+    page.wait_for_timeout(1000)
+    page.click("#optSim")
+    page.click("label:has(input[name=msSize][value='3'])")
+    check(not page.is_visible("#msSpeedBox") and "90" in page.inner_text("#msSum"), "3 x 3 in the setup: 90 teams, and no live speed to choose")
+    page.fill("#msSeed", "1041")
+    page.click("label:has(input[name=msLen][value=custom])")
+    page.fill("#msLenHours", "4")
+    page.click("#msGo")
+    page.wait_for_url("**/city?seed=1041&ticks=400&faults=combined", timeout=20000)
+    page.wait_for_selector(".rnl", timeout=20000)
+    page.wait_for_function("() => !document.querySelector('.rnl') || document.querySelector('.rnl.wait')", timeout=180000)
+    if page.query_selector(".rnl.wait"):
+        page.keyboard.press("Enter")
+    page.wait_for_function("() => window.RNCityTest && !document.querySelector('.rnl')", timeout=30000)
+    page.wait_for_function("() => /[?]id=city1041_3x3_/.test(location.search)", timeout=10000)
+    cid = page.evaluate("() => RNCityTest.city.id")
+    check(page.evaluate("() => RNCityTest.city.sectors.map(s => s.sector).join('')") == "ABCDEFGHI", f"the setup simulates the city and opens it ({cid})")
+
+    for T in (300, 100):
+        page.goto(f"{BASE}/city?id={cid}&t={T}")
+        page.wait_for_function("() => window.RNCityTest", timeout=60000)
+        rows = page.evaluate("() => Array.from(document.querySelectorAll('#tbl tbody tr')).map(r => Array.from(r.cells).map(c => c.textContent.trim()))")
+        wrong, total = [], [0] * 7
+        for r in rows:
+            o, a, d, st = _sector_truth(os.path.join(recordings_dir, f"{cid}_sector{r[0]}.jsonl.gz"), T)
+            want = [o, a, d, st[2], st[1], st[3], st[0]]   # waiting, active, done, working, moving, resting, free
+            total = [x + y for x, y in zip(total, want)]
+            if [int(v) for v in r[1:]] != want:
+                wrong.append((r, want))
+        foot = [int(v) for v in page.evaluate("() => Array.from(document.querySelectorAll('#tbl tfoot td')).slice(1).map(c => c.textContent)")]
+        check(len(rows) == 9 and not wrong, f"tick {T}: the sector table matches the nine recordings ({wrong or 'all 63 numbers'})")
+        check(foot == total and sum(foot[3:]) == 90, f"tick {T}: the city's row adds them up, 90 teams accounted for ({foot})")
+
+    page.keyboard.press("ArrowRight")
+    check(page.evaluate("() => RNCityTest.tick()") == 101, "the right arrow steps one tick on")
+    page.goto(f"{BASE}/city?id={cid}&t=300")
+    page.wait_for_function("() => window.RNCityTest", timeout=60000)
+    at = page.evaluate("""() => { const r = document.getElementById('map').getBoundingClientRect(), L = RNCityTest.layout();
+        return [r.left + L.ox + 36 * 2.5 * L.q, r.top + L.oy + 36 * 1.5 * L.q]; }""")
+    page.mouse.click(*at)   # the middle of the right-hand sector in the middle row: F
+    page.wait_for_url("**/sim?run=*_sectorF.jsonl.gz&t=300", timeout=20000)
+    dismiss_loader(page)
+    page.wait_for_function("() => window.RNSimTest && RNSimTest.view()", timeout=30000)
+    got = page.evaluate("() => [runName.textContent, secBtn.textContent, RNSimTest.view().tick, document.title]")
+    check(got[0] == "Sector F" and "F" in got[1] and got[2] == 300 and "Sector F" in got[3], f"a click on the map opens that sector at the same moment ({got})")
+    ids = page.evaluate("() => RNSimTest.view().worksites.concat(RNSimTest.view().done).map(w => w.id)")
+    check(ids and all(i.startswith("F-") for i in ids), f"its worksites carry its own letter ({ids[:4]})")
+    pv = page.evaluate("(n) => fetch('/api/recordings/' + n + '/preview').then(r => r.json())", f"{cid}_sectorF.jsonl.gz")
+    mid = page.evaluate("(n) => fetch('/api/recordings/' + n + '/preview').then(r => r.json())", f"{cid}_sectorE.jsonl.gz")
+    left = {(x + 36, y) for x, y, _ in pv["context"]["roads"] if -36 <= x < 0 and 0 <= y < 36}
+    check(left == {(x, y) for x, y, _ in mid["roads"]}, f"what surrounds F on its left is sector E itself ({len(left)} road cells)")
+    check(all(x < 36 for x, _, _ in pv["context"]["roads"]), "and nothing is drawn beyond the city's edge")
+    page.click("#secBtn")
+    page.click("#secMenu button[data-k=H]")
+    page.wait_for_url("**_sectorH.jsonl.gz&t=300", timeout=20000)
+    dismiss_loader(page)
+    page.wait_for_function("() => window.RNSimTest && RNSimTest.view()", timeout=30000)
+    check(page.inner_text("#runName").lower() == "sector h", "the sector picker goes straight to another sector")
+    page.click("a.back")
+    page.wait_for_url(f"**/city?id={cid}&t=300", timeout=20000)
+    page.wait_for_function("() => window.RNCityTest", timeout=60000)
+    check(True, "a sector's back link returns to the city at that moment")
+
+    # one sector carried on live: the simulator must regenerate that very sector (its place, run seed and exits)
+    open_sim(page, f"run={cid}_sectorB.jsonl.gz&t=200")
+    page.click("#takeover")
+    page.wait_for_function("() => RNSimTest.live() && ['paused', 'running'].includes(RNSimTest.live().state)", timeout=120000)
+    check(page.evaluate("() => RNSimTest.run().sector()") == "B", "take over on a sector continues that sector")
+    page.click("#stopBtn")
+    page.wait_for_function("() => /run=/.test(location.search)", timeout=60000)
+
+    page.goto(f"{BASE}/replay")
+    page.wait_for_selector("#cities a.run", timeout=30000)
+    lists = page.evaluate("() => [Array.from(document.querySelectorAll('#cities a.run')).map(a => a.getAttribute('href')), Array.from(document.querySelectorAll('#runs a.run')).map(a => a.getAttribute('href'))]")
+    check(lists[0] == [f"/city?id={cid}"], f"the run list has the city once ({lists[0]})")
+    check(not any("_sector" in h for h in lists[1]), "its nine sectors do not crowd Your runs")
+    page.goto(f"{BASE}/city?id=city1_nope")
+    page.wait_for_selector("#msg a", timeout=20000)
+    check("not in the app" in page.inner_text("#msgTxt"), "a city that is not there says so, with a way back")
+
+    # stopping one: nothing is saved
+    before = sorted(os.listdir(recordings_dir))
+    page.goto(f"{BASE}/city?seed=7&ticks=7200&faults=none")
+    page.wait_for_selector("#stop:not([hidden])", timeout=30000)
+    busy = page.evaluate("() => fetch('/api/cities/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{\"seed\": 8}' }).then(r => r.status)")
+    check(busy == 409, "a second city is refused while one is running")
+    page.click("#stop")
+    page.wait_for_selector(".rnl .err", timeout=60000)
+    check("stopped" in page.inner_text(".rnl .err").lower() and sorted(os.listdir(recordings_dir)) == before, "Stop ends a city run and leaves no files behind")
+
+
 def check_board_absent(page):
     """/sim?board with no board connected (the SIM_ONLY app): says so, and offers no start."""
     page.goto(f"{BASE}/sim?board")
@@ -583,7 +687,7 @@ def main():
             errors = []
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "404" not in m.text and "ERR_INCOMPLETE_CHUNKED_ENCODING" not in m.text else None)
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "404" not in m.text and "409 (CONFLICT)" not in m.text and "ERR_INCOMPLETE_CHUNKED_ENCODING" not in m.text else None)
             for name, fn in (("loading screen", lambda: check_loader(page)),
                              ("recorded run", lambda: check_recorded(page, errors, frames)),
                              ("older recording", lambda: check_old_format(page, errors)),
@@ -592,6 +696,7 @@ def main():
                              ("live run", lambda: check_live(page)),
                              ("sending a team", lambda: check_override(page)),
                              ("links", lambda: check_links(page)),
+                             ("city of several sectors", lambda: check_city(page, recordings_dir)),
                              ("board mode without a board", lambda: check_board_absent(page))):
                 try:
                     fn()
