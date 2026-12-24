@@ -677,7 +677,7 @@ def _run_city_job(job):
         if not ok:
             raise RuntimeError("the simulator could not be built: " + str(log)[-400:])
         index = city_run.run_city(p["seed"], p["ticks"], p["fault_profile"], p["link_loss"], BINARY, RECORDINGS_DIR,
-                                  size=p["size"], progress=progress, cancel=job["cancel"])
+                                  size=p["size"], progress=progress, cancel=job["cancel"], place=p["place"])
         job["city"], job["state"] = index["id"], "reading"
         city_data.overview(RECORDINGS_DIR, index["id"])   # so the city view opens at once
         job["state"] = "done"
@@ -708,7 +708,8 @@ def api_city(city_id):
 @app.route("/api/cities/run", methods=["GET", "POST", "DELETE"])
 def api_city_run():
     """GET: the city run in progress, or the last one. POST {seed, ticks,
-    fault_profile, link_loss, size}: start one (409 with the running one if
+    fault_profile, link_loss, size, place}: start one; place is a real place's
+    id (city_run.load_place) or null for a generated city (409 with the running one if
     there is one). DELETE: stop it; a stopped city saves nothing."""
     global _city_job
     if request.method == "GET":
@@ -726,7 +727,8 @@ def api_city_run():
     try:
         params = {"seed": int(data.get("seed", 1)), "ticks": int(data.get("ticks", 1200)), "size": int(data.get("size", 3)),
                   "fault_profile": str(data.get("fault_profile", "combined")),
-                  "link_loss": None if data.get("link_loss") is None else float(data["link_loss"])}
+                  "link_loss": None if data.get("link_loss") is None else float(data["link_loss"]),
+                  "place": data.get("place")}
     except (TypeError, ValueError):
         return jsonify({"status": "error", "message": "seed, ticks, size and link_loss must be numbers"}), 400
     if not 0 <= params["seed"] <= 0xFFFFFFFF or not 1 <= params["ticks"] <= CITY_MAX_TICKS or params["size"] != 3:
@@ -735,6 +737,10 @@ def api_city_run():
         return jsonify({"status": "error", "message": "unknown fault profile"}), 400
     if params["link_loss"] is not None and not 0 <= params["link_loss"] <= 1:
         return jsonify({"status": "error", "message": "link_loss must be 0-1"}), 400
+    if params["place"] is not None:
+        real = city_run.load_place(params["place"])
+        if real is None or real["size"] != params["size"]:
+            return jsonify({"status": "error", "message": "this app has no real place of that name and size"}), 400
     with _city_lock:
         if _city_job is not None and _city_job["state"] in ("running", "reading"):
             return jsonify({"status": "error", "message": "another city is still running", **_city_job_json(_city_job)}), 409
@@ -748,10 +754,14 @@ def api_city_run():
 @app.route("/api/maps/<map_id>")
 def api_map(map_id):
     """A real place, ready to draw: its outlines, streets, surroundings, and
-    what in it is known, assumed and credited (import_antakya.py)."""
-    got = _real_map(map_id)
+    what in it is known, assumed and credited (import_antakya.py). ?sha=: only
+    if the map is still that one. ?around=0: without the surroundings
+    (city_data.inside)."""
+    got = _real_map(map_id, request.args.get("sha"))
     if got is None:
         return jsonify({"status": "error", "message": "map not found"}), 404
+    if request.args.get("around") == "0":
+        return jsonify(city_data.inside(got["place"]))
     return jsonify(got["place"])
 
 

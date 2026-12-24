@@ -2,6 +2,7 @@
    The simulation itself runs on 10 m blocks and cells; these are what stands there, drawn over them. Coordinates are in
    cells from the sector's north-west corner. Around the sector the real city carries on, faded: it is not simulated.
      RNPlace.streets(x, place, q, ink)            the sector's streets
+     RNPlace.water(x, place, q)                   the sector's river
      RNPlace.damage(o, blocks)                    an outline's damage now: its own, or destroyed once its block has collapsed in the run
      RNPlace.buildings(x, place, q, blocks, ink)  the sector's buildings; blocks: { id: damage now }
      RNPlace.around(x, place, q, ox, oy, style)   the faded city around it; style as RNContext.draw's */
@@ -24,6 +25,10 @@
       x.stroke();
     }
     x.restore();
+  }
+  function water(x, place, q) {
+    x.save(); x.beginPath(); x.rect(0, 0, W * q, W * q); x.clip();
+    x.fillStyle = WATER; x.beginPath(); trace(x, place.water || place.around.water, q); x.fill('evenodd'); x.restore();
   }
   function damage(o, blocks) { return blocks && blocks[o.block] === 100 ? 100 : o.damage; }
   function buildings(x, place, q, blocks, ink, lw) {
@@ -66,5 +71,5 @@
     });
     x.restore();
   }
-  root.RNPlace = { streets: streets, buildings: buildings, damage: damage, around: around };
+  root.RNPlace = { streets: streets, water: water, buildings: buildings, damage: damage, around: around };
 })(typeof window !== 'undefined' ? window : globalThis);

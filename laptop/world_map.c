@@ -5,7 +5,8 @@
  *   name antakya_c8_r10
  *   grid 36 36
  *   quake X Y MAGNITUDE_X10       the epicentre in this sector's cells (far outside it), e.g. 7821 -11410 78
- *   ground                        36 rows, north first, one character a cell: '.' land, '~' water, '1'-'4' road by class
+ *   ground                        36 rows, north first, one character a cell: '.' land, ':' land that cannot be reached
+ *                                 in this sector (across a river), '~' water, '1'-'4' road by class
  *   ...                           (service, local, collector, arterial), 'a'-'d' the same as a bridge over water
  *   blocked                       36 rows: '#' a road cell blocked by debris, '.' not
  *   assembly                      36 rows: '+' open ground that can be an assembly point, '.' not
@@ -73,7 +74,7 @@ int world_map_load(const char *path)
     s_map.epicenter_x = (int16_t)qx;
     s_map.epicenter_y = (int16_t)qy;
     s_map.magnitude_x10 = (uint8_t)magnitude;
-    if(read_rows(f, "ground", ".~1234abcd", ground) || read_rows(f, "blocked", ".#", blocked) ||
+    if(read_rows(f, "ground", ".:~1234abcd", ground) || read_rows(f, "blocked", ".#", blocked) ||
        read_rows(f, "assembly", ".+", assembly) || read_rows(f, "zones", "0123456789", zones))
         return bad(f, path, "ground, blocked, assembly or zones: 36 rows of 36 allowed characters each");
     for(int y = 0; y < GRID_HEIGHT; y++)
@@ -81,14 +82,15 @@ int world_map_load(const char *path)
         {
             char c = ground[y][x];
             s_map.water[x][y] = c == '~' || (c >= 'a' && c <= 'd');
+            s_map.cut_off[x][y] = c == ':';
             s_map.road[x][y] = (uint8_t)(c >= '1' && c <= '4' ? c - '0' : c >= 'a' && c <= 'd' ? c - 'a' + 1 : 0);
             s_map.blocked[x][y] = blocked[y][x] == '#';
             s_map.assembly[x][y] = assembly[y][x] == '+';
             s_map.zone[x][y] = (uint8_t)(zones[y][x] - '0');
             if(s_map.blocked[x][y] && !s_map.road[x][y])
                 return bad(f, path, "a blocked cell that is not a road");
-            if(s_map.assembly[x][y] && (s_map.road[x][y] || s_map.water[x][y]))
-                return bad(f, path, "an assembly point on a road or in the water");
+            if(s_map.assembly[x][y] && (s_map.road[x][y] || s_map.water[x][y] || s_map.cut_off[x][y]))
+                return bad(f, path, "an assembly point on a road, in the water or cut off");
         }
     if(fscanf(f, "%31s", word) != 1 || strcmp(word, "centres") != 0)
         return bad(f, path, "centres missing");
@@ -96,7 +98,7 @@ int world_map_load(const char *path)
     {
         int cx, cy;
         if(fscanf(f, "%d %d", &cx, &cy) != 2 || cx < 0 || cy < 0 || cx >= GRID_WIDTH || cy >= GRID_HEIGHT ||
-           s_map.zone[cx][cy] != i || (s_map.water[cx][cy] && !s_map.road[cx][cy]))
+           s_map.zone[cx][cy] != i || s_map.cut_off[cx][cy] || (s_map.water[cx][cy] && !s_map.road[cx][cy]))
             return bad(f, path, "centres: ten dry cells, each inside its own zone");
         s_map.zone_x[i] = (int16_t)cx;
         s_map.zone_y[i] = (int16_t)cy;
@@ -113,8 +115,8 @@ int world_map_load(const char *path)
         for(int x = bx; x < bx + bw; x++)
             for(int y = by; y < by + bh; y++)
             {
-                if(taken[x][y] || s_map.road[x][y] || s_map.water[x][y] || s_map.assembly[x][y])
-                    return bad(f, path, "a building on a road, water, an assembly point or another building");
+                if(taken[x][y] || s_map.road[x][y] || s_map.water[x][y] || s_map.cut_off[x][y] || s_map.assembly[x][y])
+                    return bad(f, path, "a building on a road, water, cut-off land, an assembly point or another building");
                 taken[x][y] = 1;
             }
         s_map.buildings[i] = (EnvironmentMapBuilding_t){(int16_t)bx, (int16_t)by, (uint8_t)bw, (uint8_t)bh,

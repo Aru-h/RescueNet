@@ -612,6 +612,63 @@ def check_city(page, recordings_dir):
     check("stopped" in page.inner_text(".rnl .err").lower() and sorted(os.listdir(recordings_dir)) == before, "Stop ends a city run and leaves no files behind")
 
 
+def check_place_city(page, recordings_dir):
+    """A real place of nine sectors: set up, simulated, drawn with its real outlines, a sector opened, taken over; and a
+    sector whose map has changed since is drawn from the run's own blocks."""
+    maps = os.path.join(TOOLS_DIR, "..", "..", "data", "real_cities", "maps")
+    plan = json.load(open(os.path.join(maps, "antakya_3x3.city.json"), encoding="utf-8"))
+    page.goto(f"{BASE}/landing#connect")
+    page.wait_for_timeout(1200)
+    page.click("#optSim")
+    page.wait_for_timeout(600)
+    page.check("input[name=msPlace][value=antakya_c8_r10]", force=True)
+    page.check("input[name=msSize][value='3']", force=True)
+    page.check("input[name=msLen][value='200']", force=True)
+    page.fill("#msSeed", "3")
+    check("Nine" in page.inner_text("#msPlaceNote") and "--place antakya_3x3" in page.inner_text("#msCmd") and "one earthquake" not in page.inner_text("#msSizeNote"), "the setup offers Antakya in nine sectors")
+    page.click("#msGo")
+    page.wait_for_url("**/city?*map=antakya_3x3*", timeout=20000)
+    page.wait_for_selector(".rnl", timeout=20000)
+    dismiss_loader(page)
+    page.wait_for_function("() => window.RNCityTest && /[?]id=antakya_3x3_run3_/.test(location.search)", timeout=90000)
+    cid = page.evaluate("() => RNCityTest.city.id")
+    got = page.evaluate("() => RNCityTest.city.sectors.map(s => [s.map.id, s.real && s.real.outlines.length, s.buildings.length])")
+    want = [[s["map"], s["summary"]["buildings"], s["summary"]["blocks"]] for s in plan["sectors"]]
+    check(got == want, f"it simulates the nine squares, each in its place, and draws their {sum(w[1] for w in want)} real buildings ({cid})")
+    said = page.inner_text("aside")
+    check(plan["title"].upper() in page.inner_text("#name").upper() and "Simulated rescue" in page.text_content("#facts") and "135 km" in said and "centred in the middle" not in said
+          and "OpenStreetMap" in said and "Liu et al" in said, "it says what is real and what is simulated, that the quake was far away, and whose data it is")
+    edge = page.evaluate("""() => { const n = 3 * 36, out = []; RNCityTest.city.sectors.forEach(s => { if (!/^[TBLR]+$/.test(s.exit_edges)) return; s.exits.forEach(e => {
+        const x = s.col * 36 + e[0], y = s.row * 36 + e[1]; if (x && y && x !== n - 1 && y !== n - 1) out.push([s.sector, x, y]); }); }); return out; }""")
+    check(not edge, f"exits only on the city's outer edges ({edge or 'all 24'})")
+    page.goto(f"{BASE}/replay")
+    page.wait_for_selector("#cities .run", timeout=20000)
+    card = page.inner_text("#cities")
+    check("Antakya" in card and "REAL MAP, SIMULATED RESCUE" in card.upper(), "the run list names the place, not a city number")
+
+    open_sim(page, f"run={cid}_sectorF.jsonl.gz&t=100")
+    got = page.evaluate("() => [runName.textContent, document.querySelector('.back').textContent, RNSimTest.place().id, RNSimTest.view().worksites.map(w => w.id).every(i => /^F-/.test(i))]")
+    check(got[0] == "Antakya · Sector F" and "All sectors" in got[1] and got[2] == "antakya_c9_r10" and got[3], f"a sector opens on its own real map ({got})")
+    before = page.evaluate("() => RNSimTest.view().teams.map(t => [t.x, t.y, t.status])")
+    page.click("#takeover")
+    page.wait_for_function("() => RNSimTest.live() && RNSimTest.live().state !== 'starting' && RNSimTest.view().tick === 100", timeout=60000)
+    check(page.evaluate("() => RNSimTest.view().teams.map(t => [t.x, t.y, t.status])") == before, "taking it over continues the same run on the same map")
+    page.click("#stopBtn")
+    page.wait_for_function("(d) => { const r = new URLSearchParams(location.search).get('run'); return r && r !== d; }", arg=f"{cid}_sectorF.jsonl.gz", timeout=30000)
+
+    index = os.path.join(recordings_dir, f"{cid}.city.json")
+    other = json.load(open(index))
+    other["id"] = "antakya_3x3_other_map"
+    other["sectors"][0]["map"]["sha"] = "0" * 16
+    with open(os.path.join(recordings_dir, "antakya_3x3_other_map.city.json"), "w") as f:
+        json.dump(other, f)
+    page.goto(f"{BASE}/city?id=antakya_3x3_other_map&t=100")
+    page.wait_for_function("() => window.RNCityTest", timeout=60000)
+    check(page.evaluate("() => RNCityTest.city.sectors.map(s => !!s.real)") == [False] + [True] * 8, "a sector run on an older map is drawn from its own blocks, never over the new one")
+    said = page.evaluate("""async () => (await fetch('/api/cities/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seed: 1, ticks: 10, size: 3, place: '../x' }) })).status""")
+    check(said == 400, "a place this app does not have is refused")
+
+
 def check_place(page, recordings_dir):
     """A real place (data/real_cities/maps): set up, run live, saved, replayed, taken over, and never drawn over another map."""
     place = json.load(open(os.path.join(TOOLS_DIR, "..", "..", "data", "real_cities", "maps", "antakya_c8_r10.json"), encoding="utf-8"))
@@ -624,7 +681,7 @@ def check_place(page, recordings_dir):
     page.check("input[name=msLen][value='200']", force=True)
     page.check("input[name=msSpeed][value='3']", force=True)
     page.fill("#msSeed", "3")
-    check(not page.is_visible("#msSizeBox") and page.is_visible("#msPlaceNote") and "--map=data/real_cities/maps/antakya_c8_r10.map" in page.inner_text("#msCmd")
+    check(page.is_visible("#msSizeBox") and page.is_visible("#msPlaceNote") and "--map=data/real_cities/maps/antakya_c8_r10.map" in page.inner_text("#msCmd")
           and "Antakya" in page.inner_text("#msWhat"), "the setup page offers Antakya, one sector, and says what is real and what is simulated")
     page.click("#msGo")
     page.wait_for_url("**/sim?*map=antakya_c8_r10*", timeout=20000)
@@ -806,6 +863,7 @@ def main():
                              ("city of several sectors", lambda: check_city(page, recordings_dir)),
                              ("a run cut short", lambda: check_cut_short(recordings_dir)),
                              ("a real place", lambda: check_place(page, recordings_dir)),
+                             ("a real place of nine sectors", lambda: check_place_city(page, recordings_dir)),
                              ("board mode without a board", lambda: check_board_absent(page))):
                 try:
                     fn()

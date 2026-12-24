@@ -169,7 +169,7 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     f.push(r.model_loaded === true ? 'AI on' : r.model_loaded === false ? 'AI off' : 'AI not recorded');
     if (r.map) f.unshift(r.map.title || 'Real place');
     if (r.seed != null) f.push('Seed ' + r.seed);
-    if (r.city) f.push('Sector ' + r.city.sector + ' of City ' + r.seed);
+    if (r.city) f.push('Sector ' + r.city.sector + ' of ' + (r.map ? 'nine' : 'City ' + r.seed));
     if (r.start_tick) f.push('Continued from ' + clock(r.start_tick));
     return f;
   }
@@ -300,18 +300,19 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     });
     x.strokeStyle = '#38a800'; x.lineWidth = 2; x.strokeRect(0, 0, side, side);
   }
+  function cityName(c) { return c.place ? c.place.title : 'City ' + c.seed; }
   var citiesShown = null;
   function renderCities(list) {
     var key = list.map(function (c) { return c.id; }).join('|'); if (key === citiesShown) return; citiesShown = key;
     $('#cities').innerHTML = ''; $('#citySec').hidden = !list.length; $('#runsNum').textContent = list.length ? '03' : '02';
     $('#cityCount').textContent = list.length + (list.length === 1 ? ' city' : ' cities');
-    $('#cityPeek').textContent = list.map(function (c) { return 'City ' + c.seed; }).join(' · ');
+    $('#cityPeek').textContent = list.map(cityName).join(' · ');
     list.forEach(function (c) {
       var li = document.createElement('li'), a = document.createElement('a'); a.className = 'run'; a.href = '/city?id=' + encodeURIComponent(c.id);
       var cv = document.createElement('canvas'); cv.setAttribute('aria-hidden', 'true');
-      var w = document.createElement('div'); w.className = 'when'; w.textContent = 'City ' + c.seed + ', ' + c.size + ' × ' + c.size + ' sectors';
+      var w = document.createElement('div'); w.className = 'when'; w.textContent = cityName(c) + ' · ' + c.size + ' × ' + c.size + ' sectors';
       var sm = document.createElement('small'); sm.textContent = when(c); w.appendChild(sm);
-      var fx = document.createElement('div'); fx.className = 'facts mono'; facts(c).filter(function (f) { return !/^Seed /.test(f); }).concat(c.size * c.size * 10 + ' teams').forEach(function (s) { var sp = document.createElement('span'); sp.textContent = s; fx.appendChild(sp); });
+      var fx = document.createElement('div'); fx.className = 'facts mono'; facts(c).filter(function (f) { return c.place || !/^Seed /.test(f); }).concat(c.place ? 'Real map, simulated rescue' : [], c.size * c.size * 10 + ' teams').forEach(function (s) { var sp = document.createElement('span'); sp.textContent = s; fx.appendChild(sp); });
       var go = document.createElement('span'); go.className = 'go mono'; go.textContent = 'Open the city →';
       a.append(cv, w, fx, go); li.appendChild(a); $('#cities').appendChild(li);
       Promise.all(ahead).then(function () { return fetch('/api/cities/' + encodeURIComponent(c.id)); }).then(function (r) { return r.ok ? r.json() : null; }).then(function (o) { if (o) { cv._city = o; if (cv.clientWidth) drawWhole(cv, o); } }).catch(function () {});

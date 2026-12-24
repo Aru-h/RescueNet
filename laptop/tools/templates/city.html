@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <script src="/static/shared/rn-sky.js"></script>
 <script src="/static/shared/rn-notation.js"></script>
+<script src="/static/shared/rn-place.js"></script>
 <script src="/static/shared/rn-loader.js"></script>
 <style>
 /* The city view: every sector of one recorded city (city_run.py) at one moment, in the sim page's notation; click a
@@ -108,7 +109,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
       </table>
       <p class="note" id="repNote" hidden>On the hour, each sector sums up what its own teams know. <b>No team acts on these reports yet</b>, and every report is assumed to arrive.</p>
       <ul class="key mono" id="key"></ul>
-      <p class="note"><b>Each sector plans on its own.</b> Its 10 teams stay in it and do not hear from the other sectors, like teams assigned to an INSARAG sector. One earthquake hits the whole city, centred in the middle sector, so the outer sectors have less to do.</p>
+      <p class="note"><b>Each sector plans on its own.</b> Its 10 teams stay in it and do not hear from the other sectors, like teams assigned to an INSARAG sector. <span id="quake">One earthquake hits the whole city, centred in the middle sector, so the outer sectors have less to do.</span></p>
+      <p class="note" id="placeNote" hidden></p>
       <p class="note" id="prov"></p>
     </aside>
   </div>
@@ -160,12 +162,16 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     var x = cv.getContext('2d'), q = side / (C.size * GRID); x.scale(d, d);
     C.sectors.forEach(function (S) {
       var sx = S.col * GRID, sy = S.row * GRID;
+      if (S.real) {                             /* the river and the streets as they are; the buildings come after every sector's, as they may reach over a border */
+        x.save(); x.translate(sx * q, sy * q); RNPlace.water(x, S.real, q); RNPlace.streets(x, S.real, q, ink); x.restore(); return;
+      }
       x.fillStyle = '#1d4263'; S.water.forEach(function (c) { x.fillRect((sx + c[0]) * q, (sy + c[1]) * q, q + .5, q + .5); });
       x.fillStyle = ink;
       S.roads.forEach(function (c) { x.globalAlpha = [0, .14, .2, .3, .42][c[2]] || .2; x.fillRect((sx + c[0]) * q, (sy + c[1]) * q, q, q); });
       x.globalAlpha = 1;
       S.buildings.forEach(function (b) { N.building(x, (sx + b[0]) * q + q * .1, (sy + b[1]) * q + q * .1, b[2] * q - q * .2, b[3] * q - q * .2, b[4], mute, .6); });
     });
+    C.sectors.forEach(function (S) { if (S.real) { x.save(); x.translate(S.col * GRID * q, S.row * GRID * q); RNPlace.buildings(x, S.real, q, null, mute, .6); x.restore(); } });
     BASE = { key: key, cv: cv }; return cv;
   }
   function draw() {
@@ -260,13 +266,22 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     return C.sectors.filter(function (S) { return S.col === c && S.row === w; })[0] || null;
   }
 
+  /* a real place: what is real, what is not, and whose data it is; the sectors' legends have the full lists */
+  function placeNote() {
+    $('quake').textContent = 'The epicentre was about 135 km away, so no sector is its centre: the damage is what was surveyed.';
+    var credit = C.sectors.map(function (S) { return S.real && S.real.credit; }).filter(Boolean)[0], n = $('placeNote'); n.hidden = false;
+    n.innerHTML = '<b>Real:</b> streets, buildings and which of them were damaged. <b>Assumed:</b> blocked streets, assembly points and exits. <b>Simulated:</b> teams, worksites, victims and faults. Open a sector for the full list.';
+    if (credit) { n.appendChild(document.createElement('br')); n.appendChild(document.createTextNode(credit + '.')); }
+  }
   function show(city) {
     C = city; END = Math.min.apply(null, C.sectors.map(function (S) { return S.last_tick; }));
-    $('name').textContent = 'City ' + C.seed; document.title = 'RescueNet · City ' + C.seed;
-    $('facts').textContent = ['Simulated city', C.size + ' × ' + C.size + ' sectors of 360 m', hours(C.ticks), FAULTS[C.fault_profile] || C.fault_profile + ' faults',
-      (C.link_loss == null ? 5 : Math.round(C.link_loss * 100)) + '% radio loss'].join(' · ');
+    var P = C.place, name = P ? P.title : 'City ' + C.seed;
+    $('name').textContent = name; document.title = 'RescueNet · ' + name;
+    $('facts').textContent = [P ? 'Simulated rescue' : 'Simulated city', C.size + ' × ' + C.size + ' sectors of 360 m', hours(C.ticks), FAULTS[C.fault_profile] || C.fault_profile + ' faults',
+      (C.link_loss == null ? 5 : Math.round(C.link_loss * 100)) + '% radio loss'].concat(P ? 'Run ' + C.seed : []).join(' · ');
+    if (P) placeNote();
     $('prov').textContent = 'A recorded run: ' + C.sectors.length + ' simulators, one per sector, ' + C.sectors.length * 10 + ' teams. Exits lead off the map on the city’s outer edge only.';
-    $('key').innerHTML = N.legendHTML(['wsOpen', 'wsActive', 'wsDone', 'epicentre', 'destroyed', 'moderate', 'slight', 'exit']);
+    $('key').innerHTML = N.legendHTML(['wsOpen', 'wsActive', 'wsDone'].concat(P ? [] : 'epicentre', [ 'destroyed', 'moderate', 'slight', 'exit']));
     $('range').max = END; buildTable(); $('msg').hidden = true;
     var t = parseInt(Q.get('t'), 10); setTick(isNaN(t) ? Math.min(300, END) : t);
     var map = $('map');
@@ -292,20 +307,29 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     return fetch(STATIC ? STATIC.data : '/api/cities/' + encodeURIComponent(id)).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok) throw new Error(r.status === 404 ? 'This city is not in the app’s recordings.' : (j.message || 'The app could not read this city.'));
-        return j;
+        return j.place ? outlines(j) : j;
       });
     });
+  }
+
+  /* a real place's outlines and streets, a file per sector. A map that has changed since the run is left out: its sector
+     is then drawn from the run's own blocks and cells */
+  function outlines(city) {
+    return Promise.all(city.sectors.map(function (S) {
+      return fetch(STATIC ? STATIC.place(S) : '/api/maps/' + encodeURIComponent(S.map.id) + '?around=0&sha=' + encodeURIComponent(S.map.sha))
+        .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (p) { S.real = p; });
+    })).then(function () { return city; });
   }
 
   /* ---- a new city: start it, follow it, then show it ---- */
   function run() {
     var want = { seed: parseInt(Q.get('seed'), 10), ticks: parseInt(Q.get('ticks'), 10) || 1200, fault_profile: Q.get('faults') || 'combined', size: 3,
-      link_loss: Q.get('loss') === null || Q.get('loss') === '' ? null : +Q.get('loss') };
+      link_loss: Q.get('loss') === null || Q.get('loss') === '' ? null : +Q.get('loss'), place: Q.get('map') || null };
     $('msg').hidden = true;
-    var L = RNLoader.open({ kind: 'Several sectors', name: null, city: want.seed, steps: [{ label: 'Simulating nine sectors', weight: 85, worst: 3000 }, { label: 'Putting the city together', weight: 15, worst: 900 }] });
+    var L = RNLoader.open({ kind: 'Several sectors', name: want.place ? 'Real place' : null, city: want.place ? null : want.seed, steps: [{ label: 'Simulating nine sectors', weight: 85, worst: 3000 }, { label: 'Putting the city together', weight: 15, worst: 900 }] });
     var stop = $('stop'), stopping = false, over = false;
     var fail = function (m) { over = true; stop.hidden = true; L.fail(m, '/landing#connect', 'Back to the setup'); };
-    var same = function (p) { return p && p.seed === want.seed && p.ticks === want.ticks && p.fault_profile === want.fault_profile && p.link_loss === want.link_loss; };
+    var same = function (p) { return p && p.seed === want.seed && p.ticks === want.ticks && p.fault_profile === want.fault_profile && p.link_loss === want.link_loss && (p.place || null) === want.place; };
     stop.onclick = function () { stopping = true; stop.disabled = true; stop.textContent = 'Stopping…'; fetch('/api/cities/run', { method: 'DELETE', headers: JSON_H, body: '{}' }); };
     function follow() {
       fetch('/api/cities/run', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
@@ -321,7 +345,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     fetch('/api/cities/run', { method: 'POST', headers: JSON_H, body: JSON.stringify(want) }).then(function (r) { return r.json().then(function (j) { return [r, j]; }); }).then(function (a) {
       /* 409: a city is running already. The same one (this page was reloaded): follow it. Another: say so. */
       if (a[0].ok || (a[0].status === 409 && same(a[1].params))) follow();
-      else fail(a[0].status === 409 ? 'City ' + a[1].params.seed + ' is still being simulated. Try again when it has finished.' : a[1].message || 'The app would not start this city.');
+      else fail(a[0].status === 409 ? (a[1].params.place ? 'A real place' : 'City ' + a[1].params.seed) + ' is still being simulated. Try again when it has finished.' : a[1].message || 'The app would not start this city.');
     }).catch(function () { fail('The app did not answer.'); });
   }
 

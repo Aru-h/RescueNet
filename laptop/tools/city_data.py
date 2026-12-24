@@ -45,6 +45,11 @@ def report(t, sites, teams):
             sum(1 for m in teams if m['status'] == 0), sum(1 for m in teams if max(m.get('consensus_tier') or [0]) >= 2)]
 
 
+def inside(place):
+    """A real place without the city around it, for drawing several side by side. Its water is kept: it is stored whole."""
+    return {**{k: v for k, v in place.items() if k != 'around'}, 'water': place['around']['water']}
+
+
 def read_sector(path, entry):
     """One sector's part of the overview, from its recording."""
     env = static_map = None
@@ -80,7 +85,7 @@ def read_sector(path, entry):
         w, h = max(1, b.get('w') or 1), max(1, b.get('h') or 1)
         buildings.append([b['x'] - w // 2, b['y'] - h // 2, w, h, b.get('damage', 0)])
     return {**{k: entry[k] for k in ('sector', 'col', 'row', 'offset', 'exit_edges', 'file')},
-            'last_tick': last, 'roads': roads, 'water': water, 'bridges': bridges, 'buildings': buildings,
+            **({'map': entry['map']} if entry.get('map') else {}), 'last_tick': last, 'roads': roads, 'water': water, 'bridges': bridges, 'buildings': buildings,
             'exits': [[g['x'], g['y']] for g in env.get('gateways', [])], 'epicenter': env.get('epicenter'),
             'worksites': [sites[i] for i in order], 'teams': samples, 'reports': reports}
 

@@ -20,9 +20,14 @@ sector letter, offset, sector seed, exit edges). A city index, <city id>.city.js
 
   python3 laptop/tools/city_run.py 1041 --ticks 1200 --fault-profile combined
   python3 laptop/tools/city_run.py 1041 --size 3 --out DIR --binary ./tron
+  python3 laptop/tools/city_run.py 1 --place antakya_3x3
+
+--place runs on a real place instead of a generated city (data/real_cities/maps/<place>.city.json: a map per sector).
+Streets, buildings and damage are then the place's; the seed only varies the run (teams, faults, worksites).
 """
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import pathlib
@@ -36,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_DIR = TOOLS_DIR.parent.parent
+MAPS_DIR = PROJECT_DIR / 'data' / 'real_cities' / 'maps'
 GRID = 36
 LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXY'
 RECORDED = ('STATICENV ', 'STATICMAP ', 'LIVEFRAME ')
@@ -58,6 +64,22 @@ def layout(size):
             edges = ''.join(e for e, on in (('T', row == 0), ('B', row == size - 1), ('L', col == 0), ('R', col == size - 1)) if on)
             out.append((LETTERS[i], col, row, (col - half) * GRID, (row - half) * GRID, edges))
     return out
+
+
+def load_place(place_id, maps=MAPS_DIR):
+    """A real place of several sectors: {"id", "title", "size", "maps": {(col, row): {"id", "title", "sha"}}}, or None if
+    it is not there or not whole."""
+    if not isinstance(place_id, str) or not re.match(r'^[a-z0-9_-]{1,63}$', place_id):
+        return None
+    try:
+        p = json.loads((maps / f'{place_id}.city.json').read_text(encoding='utf-8'))
+        got = {(s['col'], s['row']): {'id': s['map'], 'title': p['title'],
+                                      'sha': hashlib.sha256((maps / f"{s['map']}.map").read_bytes()).hexdigest()[:16]} for s in p['sectors']}
+        if set(got) != {(c, r) for c in range(p['size']) for r in range(p['size'])}:
+            return None
+        return {'id': place_id, 'title': p['title'], 'size': p['size'], 'maps': got}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def git_commit():
@@ -85,6 +107,8 @@ def run_sector(binary, city_seed, ticks, fault_profile, link_loss, sector, path,
     letter, col, row, ox, oy, edges = sector
     args = [str(binary), str(city_seed), '1', str(ticks), '--live', '--trace', '--diag', '--tick-delay-ms=0'] + \
         sector_args(header['city'])
+    if header.get('map'):
+        args.append(f"--map={MAPS_DIR / (header['map']['id'] + '.map')}")
     if fault_profile and fault_profile != 'none':
         args += ['--fault-profile', fault_profile]
     if link_loss is not None:
@@ -126,14 +150,19 @@ def sector_args(city):
     return args
 
 
-def run_city(seed, ticks, fault_profile, link_loss, binary, out, size=3, workers=None, progress=None, cancel=None):
+def run_city(seed, ticks, fault_profile, link_loss, binary, out, size=3, workers=None, progress=None, cancel=None, place=None):
     """Run a whole city and save it. progress(done_ticks, all_ticks) is called as the sectors run; setting the
     threading.Event cancel stops it (Cancelled). A city that does not finish leaves nothing behind: the index, which is
-    what makes it a city, is written last. Returns the index."""
+    what makes it a city, is written last. place: a real place's id (load_place), which also sets the size. Returns the
+    index."""
+    real = load_place(place) if place else None
+    if place and real is None:
+        raise ValueError(f'no real place {place!r} in {MAPS_DIR}')
+    size = real['size'] if real else size
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     profile = re.sub(r'[^A-Za-z0-9]+', '', fault_profile or 'none') or 'none'
-    base = f'city{seed}_{size}x{size}_{profile}_{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}'
+    base = f'{real["id"] + "_run" + str(seed) if real else f"city{seed}_{size}x{size}"}_{profile}_{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}'
     city_id, n = base, 1
     while (out / f'{city_id}.city.json').exists() or (out / f'{city_id}_sectorA.jsonl.gz').exists():
         n += 1
@@ -147,6 +176,8 @@ def run_city(seed, ticks, fault_profile, link_loss, binary, out, size=3, workers
                   'link_loss': link_loss, 'start_tick': 0, 'git_commit': commit, 'model_loaded': model, 'created': created,
                   'city': {'id': city_id, 'size': size, 'sector': letter, 'col': col, 'row': row, 'offset': [ox, oy],
                            'sector_seed': sector_seed(seed, i), 'exit_edges': edges or 'all (hand-over points)'}}
+        if real:
+            header['map'] = real['maps'][(col, row)]
         plan.append((s, out / f'{city_id}_sector{letter}.jsonl.gz', header))
 
     cancel = cancel or threading.Event()
@@ -174,7 +205,9 @@ def run_city(seed, ticks, fault_profile, link_loss, binary, out, size=3, workers
              'link_loss': link_loss, 'git_commit': commit, 'model_loaded': model, 'created': created,
              'planning': 'independent sectors (each sector its own 10 teams; no team crosses a border)',
              'sectors': [{**{k: h['city'][k] for k in ('sector', 'col', 'row', 'offset', 'sector_seed', 'exit_edges')},
-                          'file': p.name, 'frames': ticks} for s, p, h in plan]}
+                          **({'map': h['map']} if real else {}), 'file': p.name, 'frames': ticks} for s, p, h in plan]}
+    if real:
+        index['place'] = {'id': real['id'], 'title': real['title']}
     tmp = out / f'.{city_id}.city.tmp'
     tmp.write_text(json.dumps(index, indent=1) + '\n')
     os.replace(tmp, out / f'{city_id}.city.json')
@@ -185,6 +218,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('seed', type=int, help='the city seed (map and earthquake)')
     ap.add_argument('--size', type=int, default=3, help='sectors per side, odd (default 3)')
+    ap.add_argument('--place', default=None, help='a real place, e.g. antakya_3x3 (sets the size)')
     ap.add_argument('--ticks', type=int, default=1200)
     ap.add_argument('--fault-profile', default='combined')
     ap.add_argument('--vbus-loss', type=float, default=None)
@@ -196,9 +230,12 @@ def main():
         ap.error('--size must be odd, 1 to 5')
     if a.ticks < 1:
         ap.error('--ticks must be at least 1')
+    if a.place and load_place(a.place) is None:
+        ap.error(f'no real place {a.place} in {MAPS_DIR}')
     t0 = time.time()
     # the sectors run in scratch folders of their own, so a relative path to the simulator must be made absolute
-    index = run_city(a.seed, a.ticks, a.fault_profile, a.vbus_loss, pathlib.Path(a.binary).resolve(), a.out, a.size, a.workers)
+    index = run_city(a.seed, a.ticks, a.fault_profile, a.vbus_loss, pathlib.Path(a.binary).resolve(), a.out, a.size, a.workers,
+                     place=a.place)
     print(f"{index['id']}: {len(index['sectors'])} sectors, {a.ticks} ticks each, in {time.time() - t0:.0f} s -> {a.out}")
     for s in index['sectors']:
         print(f"  sector {s['sector']}  offset {s['offset']}  exits {s['exit_edges']:<24} {s['frames']} frames  {s['file']}")

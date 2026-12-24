@@ -233,6 +233,7 @@ typedef struct {
     char name[64];
     uint8_t road[GRID_WIDTH][GRID_HEIGHT];        /* RoadClass_t; on a water cell: a bridge */
     uint8_t water[GRID_WIDTH][GRID_HEIGHT];
+    uint8_t cut_off[GRID_WIDTH][GRID_HEIGHT];     /* dry land no team can reach in this sector */
     uint8_t blocked[GRID_WIDTH][GRID_HEIGHT];     /* road cells under debris */
     uint8_t assembly[GRID_WIDTH][GRID_HEIGHT];    /* open ground fit for an assembly point */
     uint8_t zone[GRID_WIDTH][GRID_HEIGHT];        /* search zone, 0 to NUM_DISTRICT_TYPES - 1 */

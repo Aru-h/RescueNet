@@ -1,6 +1,22 @@
 # Changelog
 
 
+## Antakya: nine sectors
+
+- **Central Antakya as 3 x 3 real sectors** (about 1.1 km across, 1,025 real buildings): choose Antakya and 3 x 3 in the
+  setup, or `city_run.py SEED --place antakya_3x3`. The middle sector is the square that was there already, unchanged.
+- **City view, run list and sim page** draw it with the real outlines, streets and river, say what is real, assumed and
+  simulated, and open or take over any sector on its own map. A sector run on a map that has changed since is drawn
+  from the run's own blocks.
+- `import_antakya.py SQUARE --city` imports a square and the eight around it. Where wide roads became solid patches on the
+  10 m grid (six of the nine squares) they are thinned to one cell, never cutting a street; the page still draws them as
+  they are.
+- Map files can mark land that no team can reach (`:`, across the river with no bridge in that sector). No team, exit or
+  worksite is placed there. One building of the 1,025 is on such land.
+- `city_site/build.py` exports a real city too.
+- Checks: `make check-real-map` runs all nine maps and checks that streets and water join across the borders;
+  `make check-sim-e2e` has a step for the whole flow.
+
 ## Antakya: the first real place
 
 - **A 360 m square of central Antakya** (fit-check square `c8_r10`) can be run live, replayed and taken over: the real

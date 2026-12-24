@@ -19,8 +19,9 @@ import sys
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 import city_data  # noqa: E402
+import city_run  # noqa: E402
 
-STATIC = ['shared/rn-sky.js', 'shared/rn-notation.js', 'shared/rn-context.js', 'shared/rn-run.js', 'shared/rn-loader.js',
+STATIC = ['shared/rn-sky.js', 'shared/rn-notation.js', 'shared/rn-context.js', 'shared/rn-place.js', 'shared/rn-run.js', 'shared/rn-loader.js',
           'three/three.module.js', 'three/three.core.js', 'three/addons/OrbitControls.js',
           'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2', 'fonts/jetbrains-mono-latin.woff2',
           'fonts/jetbrains-mono-latin-ext.woff2', 'fonts/OFL-Archivo.txt', 'fonts/OFL-JetBrainsMono.txt']
@@ -29,7 +30,7 @@ CITY_ADAPTER = '''<script>
 /* the static export (laptop/tools/city_site): no app behind this page */
 window.RN_STATIC = (function () {
   var t = /t(\\d+)$/.exec(location.hash || '');
-  return { query: t ? 't=' + t[1] : '', data: 'data/city.json', back: %(back)s,
+  return { query: t ? 't=' + t[1] : '', data: 'data/city.json', back: %(back)s, place: function (s) { return 'data/place_' + s.sector + '.json'; },
     cityHref: function (t) { return 'index.html#t' + t; }, sectorHref: function (s, t) { return 'sector.html#' + s.sector + '-t' + t; } };
 })();
 window.addEventListener('hashchange', function () { location.reload(); });
@@ -51,7 +52,7 @@ window.addEventListener('hashchange', function () { location.reload(); });
   var json = function (o, status) { return new Response(JSON.stringify(o), { status: status || 200, headers: { 'Content-Type': 'application/json' } }); };
   window.fetch = function (url, opts) {
     if (typeof url !== 'string' || url.indexOf('/api/') !== 0) return real(url, opts);
-    if (/^\\/api\\/recordings\\/[^/]+\\/preview$/.test(url)) return real('data/around_' + S.sector + '.json').then(function (r) { return r.json(); }).then(function (c) { return json({ context: c }); });
+    if (/^\\/api\\/recordings\\/[^/]+\\/preview$/.test(url)) return real('data/around_' + S.sector + '.json').then(function (r) { return r.json(); }).then(function (c) { return json(c.place ? c : { context: c }); });
     if (/^\\/api\\/recordings\\/[^/]+$/.test(url)) return real('runs/' + S.sector + '.json').then(function (r) { if (!r.ok) throw new Error('This sector could not be read.'); return r.json(); }).then(function (j) {
       var bin = atob(j.data), b = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
       return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
@@ -95,7 +96,15 @@ def main():
     (out / 'data/city.json').write_text(json.dumps(city, separators=(',', ':')))
     for s in city['sectors']:
         letter = s['sector']
-        (out / f'data/around_{letter}.json').write_text(json.dumps(city_data.context(city, letter), separators=(',', ':')))
+        around = city_data.context(city, letter)
+        if s.get('map'):                          # a real place: its outlines, for the city and (with its surroundings) the sector
+            now = (city_run.load_place(city['place']['id']) or {'maps': {}})['maps'].get((s['col'], s['row']))
+            if now != s['map']:
+                raise SystemExit(f"sector {letter} was run on a map that is not here or has changed since")
+            place = json.loads((city_run.MAPS_DIR / f"{s['map']['id']}.json").read_text(encoding='utf-8'))
+            around = {'context': None, 'place': place}
+            (out / f'data/place_{letter}.json').write_text(json.dumps(city_data.inside(place), separators=(',', ':')))
+        (out / f'data/around_{letter}.json').write_text(json.dumps(around, separators=(',', ':')))
         (out / f'runs/{letter}.json').write_text(json.dumps({'file': s['file'], 'encoding': 'gzip+base64',
                                                              'data': base64.b64encode((recordings / s['file']).read_bytes()).decode()}))
     files = {s['sector']: s['file'] for s in city['sectors']}

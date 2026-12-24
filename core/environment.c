@@ -1674,6 +1674,8 @@ static void stage_load_map(void)
             cell->soil_condition = 60;
             if(g_map->water[x][y])
                 mark_water_cell(x, y);
+            if(g_map->cut_off[x][y])
+                cell->navigable = 0;
         }
     for(uint16_t i = 0; i < NUM_DISTRICT_TYPES; i++)
         assign_anchor(DISTRICT_RESIDENTIAL, g_map->zone_x[i], g_map->zone_y[i]);
@@ -1806,6 +1808,8 @@ static void stage_generate_infrastructure(void)
                  * after this loop connects whichever cell is actually
                  * picked. */
                 if(is_water_cell(x, y))
+                    continue;
+                if(g_map != NULL && g_map->cut_off[x][y])   /* no team could bring anyone there */
                     continue;
                 if(x != 0 && y != 0 && x != GRID_WIDTH - 1 && y != GRID_HEIGHT - 1)
                     continue;

@@ -1414,9 +1414,9 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   function start() {
     var hd = RUN.header || {}, hrs = RUN.length() * TICK_S / 3600, loss = hd.link_loss;
     var demo = /^demo_/.test(RUN_NAME || ''), sec = hd.city ? 'Sector ' + RUN.sector() : null;   /* one sector of a city (city_run.py) */
-    if (sec) { $('#secBtn').innerHTML = 'Sector · ' + RUN.sector() + ' &#9662;'; $('.back').innerHTML = '&larr; City ' + (+hd.seed); cityBack(0); }
+    if (sec) { $('#secBtn').innerHTML = 'Sector · ' + RUN.sector() + ' &#9662;'; $('.back').innerHTML = '&larr; ' + (hd.map ? 'All sectors' : 'City ' + (+hd.seed)); cityBack(0); }
     $('#runName').textContent = LIVE ? (LIVE.board ? 'Board mission' : 'Live run') : demo ? 'Demo mission' : sec || 'Recorded run';
-    if (hd.map) $('#runName').textContent = (LIVE ? 'Live run · ' : '') + hd.map.title;
+    if (hd.map) $('#runName').textContent = (LIVE ? 'Live run · ' : '') + (sec ? hd.map.title.split(',')[0] + ' · ' + sec : hd.map.title);   /* the sector of a city: the short name, so the facts still fit */
     $('#runFacts').innerHTML = [LIVE && LIVE.board ? 'On the boards' : hd.map ? 'Simulated rescue' : 'Simulated city', (Math.round(hrs * 10) / 10) + ' h', FAULTS[hd.fault_profile] || (hd.fault_profile ? hd.fault_profile + ' faults' : 'Faults unknown'),
       LIVE && LIVE.board ? (hd.time_scale === 1 ? 'Real time' : hd.time_scale + '\u00d7 real time') : (loss == null ? '5%' : Math.round(loss * 100) + '%') + ' radio loss',
       (hd.map ? 'Run ' : 'City ') + (hd.seed == null ? '?' : hd.seed)].join(' &middot; ');

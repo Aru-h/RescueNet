@@ -1576,12 +1576,14 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
     /* a custom length in hours of mission: 100 steps an hour (36 s a step), 0.5 to 72 h */
     var ticks = len === 'custom' ? Math.round(Math.min(72, Math.max(0.5, isFinite(hrs) ? hrs : 8)) * 100) : +len;
     $('#msLenCustom').hidden = len !== 'custom';
-    var place = document.querySelector('input[name=msPlace]:checked').value, size = place ? 1 : +document.querySelector('input[name=msSize]:checked').value;
-    $('#msPlaceNote').hidden = !place; $('#msSizeBox').hidden = !!place;
+    var place = document.querySelector('input[name=msPlace]:checked').value, size = +document.querySelector('input[name=msSize]:checked').value;
+    if (place && size > 1) place = 'antakya_3x3';   /* the same square and the eight around it */
+    $('#msPlaceNote').hidden = !place;
+    $('#msPlaceNote').textContent = (size > 1 ? 'Nine 360 m squares' : 'One 360 m square') + ' of central Antakya with ' + (size > 1 ? 'their' : 'its') + ' real streets, buildings and damage from February 2023. The rescue is simulated.';
     $('#msCityLbl').textContent = place ? 'Run' : 'City'; $('#msNewCity').innerHTML = (place ? 'Another run' : 'Another city') + ' &#8635;';
     $('#msSeedNote').textContent = place ? 'The place and its damage stay the same. Each number gives another run: where the teams start, what fails, and which damaged buildings become worksites.' : 'Each number builds a different city: streets, river, buildings and earthquake damage. The same number always builds the same city.';
     $('#msSpeedBox').hidden = $('#msSpeedNote').hidden = size > 1;   /* a recorded city runs as fast as it can; the pace is chosen while watching */
-    $('#msSizeNote').textContent = size > 1 ? 'About 1.1 km across: nine sectors, one simulator and ten teams each, under one earthquake. It is simulated first, then opens as a map of the whole city.' :
+    $('#msSizeNote').textContent = size > 1 ? 'About 1.1 km across: nine sectors, one simulator and ten teams each' + (place ? '' : ', under one earthquake') + '. It is simulated first, then opens as a map of the whole city.' :
       'One area of 360 m with ten teams, simulated live while you watch.';
     return { seed: isFinite(seed) ? seed : 1, ticks: ticks, size: size, place: place,
       fault: document.querySelector('input[name=msFault]:checked').value, loss: $('#msLoss').value,
@@ -1596,7 +1598,7 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
       '<dt>Faults</dt><dd>' + MS_FAULT[v.fault] + '</dd><dt>Radio loss</dt><dd>' + lossTxt + '</dd><dt>Teams</dt><dd>' + (v.size > 1 ? '90, ten a sector' : 10) + '</dd>';
     $('#msWhat').textContent = (v.place ? 'Central Antakya, just after the earthquake of 6 February 2023. ' : 'An earthquake has just hit city No. ' + v.seed + '. ') + (v.size > 1 ? 'Ninety teams, ten in each of nine sectors, search it for ' : 'Ten teams search it for ') + hrs + ' hours of mission time, sharing what they find over radio' + (v.size > 1 ? ' within their own sector' : '') +
       (v.fault === 'none' ? '.' : ', while ' + (v.fault === 'combined' || v.fault === 'random' ? 'faults of every kind' : MS_FAULT[v.fault].toLowerCase() + ' faults') + ' are injected without telling them.');
-    $('#msCmd').textContent = v.size > 1 ? 'python3 laptop/tools/city_run.py ' + v.seed + ' --ticks ' + v.ticks + ' --fault-profile ' + v.fault + (v.loss !== '' ? ' --vbus-loss ' + v.loss : '') : './tron ' + v.seed + ' 1 ' + v.ticks + ' --live' + (v.fault !== 'none' ? ' --fault-profile=' + v.fault : '') + (v.loss !== '' ? ' --vbus-loss=' + v.loss : '') + (v.place ? ' --map=data/real_cities/maps/' + v.place + '.map' : '');
+    $('#msCmd').textContent = v.size > 1 ? 'python3 laptop/tools/city_run.py ' + v.seed + (v.place ? ' --place ' + v.place : '') + ' --ticks ' + v.ticks + ' --fault-profile ' + v.fault + (v.loss !== '' ? ' --vbus-loss ' + v.loss : '') : './tron ' + v.seed + ' 1 ' + v.ticks + ' --live' + (v.fault !== 'none' ? ' --fault-profile=' + v.fault : '') + (v.loss !== '' ? ' --vbus-loss=' + v.loss : '') + (v.place ? ' --map=data/real_cities/maps/' + v.place + '.map' : '');
     $('#msAdvSum').innerHTML = 'Advanced &middot; radio loss ' + lossTxt;
     var fl = document.querySelector('input[name=msFault]:checked').closest('label').querySelector('span');
     var now = '<span><b>' + fl.querySelector('b').textContent + '</b><small>' + fl.lastChild.textContent + '</small></span>';
