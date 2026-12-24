@@ -293,7 +293,7 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
 /* What goes wrong: a list that opens, takes a choice and closes again, showing the choice */
 .bc details.ms-pick { border-top: 0; margin-top: 18px; }
 .bc .ms-pick > summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0; color: var(--c-fg); text-transform: none; letter-spacing: 0; font-size: 15px; }
-.bc .ms-pick > summary::before { content: none; }
+.bc details.ms-pick > summary::before { content: none; }
 .bc .ms-pick > summary .lbl { margin-top: 0; }
 .ms-chosen { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 46px; padding: 10px 12px; border: 1.5px solid var(--c-fg); }
 .ms-chosen b { font-family: var(--display); font-weight: 800; font-stretch: 112%; text-transform: uppercase; font-size: 15px; margin-right: 10px; }
@@ -690,12 +690,13 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
         <summary><span class="lbl mono">What goes wrong</span><span class="ms-chosen" id="msFaultNow"></span></summary>
         <fieldset class="ms-list">
           <legend class="sr">What goes wrong</legend>
-          <label><input type="radio" name="msFault" value="none"><span><b>Nothing</b>A clean run: no faults injected.</span></label>
-          <label><input type="radio" name="msFault" value="mobility"><span><b>Movement</b>Now and then a team slows down or stalls.</span></label>
-          <label><input type="radio" name="msFault" value="communication"><span><b>Radio</b>Now and then a team&rsquo;s radio drops out.</span></label>
-          <label><input type="radio" name="msFault" value="resource"><span><b>Supplies</b>Now and then a team runs short of what it carries.</span></label>
-          <label><input type="radio" name="msFault" value="combined" checked><span><b>Mixed</b>All five kinds (movement, radio, supplies, surroundings, orders), milder.</span></label>
-          <label><input type="radio" name="msFault" value="random"><span><b>Rough</b>All five kinds, more often and stronger.</span></label>
+          <label><input type="radio" name="msFault" value="causal" checked><span><b>Realistic</b>Faults with a cause: worn gear, weak signal, low supplies, aftershocks on the road.</span></label>
+          <label><input type="radio" name="msFault" value="none"><span><b>Nothing</b>A clean run: no faults.</span></label>
+          <label><input type="radio" name="msFault" value="mobility"><span><b>Movement</b>Stress test: about every two hours each team slows or stalls for half an hour.</span></label>
+          <label><input type="radio" name="msFault" value="communication"><span><b>Radio</b>Stress test: about every two hours each team&rsquo;s radio cuts out for half an hour.</span></label>
+          <label><input type="radio" name="msFault" value="resource"><span><b>Supplies</b>Stress test: about every two hours each team runs short for half an hour.</span></label>
+          <label><input type="radio" name="msFault" value="combined"><span><b>Mixed</b>Stress test: movement, radio, supplies, surroundings and orders all fail, every few hours each.</span></label>
+          <label><input type="radio" name="msFault" value="random"><span><b>Rough</b>Stress test: as often as Mixed, but the faults hit harder.</span></label>
         </fieldset>
         </details>
         <p class="small">The teams are not told. Watching them notice it from each other is the point of the run; switch on Ground truth on the next page to see what was injected.</p>
@@ -1569,7 +1570,7 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
   function goApp(what, path) { appStatus().then(function (st) { if (st) location.href = path; else needApp(what); }); }
   optSim.addEventListener('click', function () { showView('setup'); });
   /* ---- mission setup: the choices a live simulation takes (POST /api/run-live: seed, ticks, fault_profile, link_loss) ---- */
-  var MS_FAULT = { none: 'Nothing', mobility: 'Movement', communication: 'Radio', resource: 'Supplies', combined: 'Mixed', random: 'Rough' };
+  var MS_FAULT = { causal: 'Realistic', none: 'Nothing', mobility: 'Movement', communication: 'Radio', resource: 'Supplies', combined: 'Mixed', random: 'Rough' };
   function msVal() {
     var seed = parseInt(($('#msSeed').value || '').replace(/[^0-9]/g, ''), 10);
     var len = document.querySelector('input[name=msLen]:checked').value, hrs = parseFloat($('#msLenHours').value);
@@ -1597,7 +1598,7 @@ footer { padding-top: 24px; padding-bottom: calc(env(safe-area-inset-bottom, 0px
       (v.size > 1 ? '<dt>Size</dt><dd>3 &times; 3 sectors</dd>' : '<dt>Speed</dt><dd>' + SPEED[v.speed] + ' &middot; ' + watchTxt + ' to watch</dd>') +
       '<dt>Faults</dt><dd>' + MS_FAULT[v.fault] + '</dd><dt>Radio loss</dt><dd>' + lossTxt + '</dd><dt>Teams</dt><dd>' + (v.size > 1 ? '90, ten a sector' : 10) + '</dd>';
     $('#msWhat').textContent = (v.place ? 'Central Antakya, just after the earthquake of 6 February 2023. ' : 'An earthquake has just hit city No. ' + v.seed + '. ') + (v.size > 1 ? 'Ninety teams, ten in each of nine sectors, search it for ' : 'Ten teams search it for ') + hrs + ' hours of mission time, sharing what they find over radio' + (v.size > 1 ? ' within their own sector' : '') +
-      (v.fault === 'none' ? '.' : ', while ' + (v.fault === 'combined' || v.fault === 'random' ? 'faults of every kind' : MS_FAULT[v.fault].toLowerCase() + ' faults') + ' are injected without telling them.');
+      (v.fault === 'none' ? '.' : v.fault === 'causal' ? '. Gear wears out, signals fade, supplies run low and aftershocks damage roads, and nobody tells them.' : ', while ' + (v.fault === 'combined' || v.fault === 'random' ? 'faults of every kind' : MS_FAULT[v.fault].toLowerCase() + ' faults') + ' are injected without telling them.');
     $('#msCmd').textContent = v.size > 1 ? 'python3 laptop/tools/city_run.py ' + v.seed + (v.place ? ' --place ' + v.place : '') + ' --ticks ' + v.ticks + ' --fault-profile ' + v.fault + (v.loss !== '' ? ' --vbus-loss ' + v.loss : '') : './tron ' + v.seed + ' 1 ' + v.ticks + ' --live' + (v.fault !== 'none' ? ' --fault-profile=' + v.fault : '') + (v.loss !== '' ? ' --vbus-loss=' + v.loss : '') + (v.place ? ' --map=data/real_cities/maps/' + v.place + '.map' : '');
     $('#msAdvSum').innerHTML = 'Advanced &middot; radio loss ' + lossTxt;
     var fl = document.querySelector('input[name=msFault]:checked').closest('label').querySelector('span');

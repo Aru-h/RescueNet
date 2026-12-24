@@ -44,7 +44,7 @@ def run_frames(seed, ticks, profile, extra=()):
 
 
 def test_plain_fast_forward():
-    for seed, profile, t in ((7, "combined", 100), (3, "none", 60), (11, "combined", 160)):
+    for seed, profile, t in ((7, "combined", 100), (3, "none", 60), (11, "combined", 160), (4, "causal", 160)):
         total = t + 51
         base, _, _ = run_frames(seed, total, profile)
         ff, others, proc = run_frames(seed, total, profile, (f"--fast-forward={t}",))
@@ -122,8 +122,8 @@ def live_run_with_overrides(seed, ticks, profile):
     return frames, script, sent, acks
 
 
-def test_with_overrides():
-    seed, profile, total, t = 7, "combined", 220, 150
+def test_with_overrides(seed, profile):
+    total, t = 220, 150
     frames, script, sent, acks = live_run_with_overrides(seed, total, profile)
     check(len(sent) == len(acks) and len(sent) >= 1, f"every override line got an ack (sent={sent}, acks={len(acks)})")
     check(any(l.startswith("OVERRIDE ") for l in script), f"an OVERRIDE (not just a clear) was applied (script={script})")
@@ -151,7 +151,8 @@ def main():
     test_plain_fast_forward()
     test_no_flag_unchanged()
     test_bad_args()
-    test_with_overrides()
+    test_with_overrides(7, "combined")
+    test_with_overrides(10, "causal")   # a seed where the override still matters at tick 150
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILED")
         return 1

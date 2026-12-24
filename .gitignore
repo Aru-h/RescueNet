@@ -87,6 +87,7 @@ laptop/tools/recordings/*
 /tron_ai
 /label_snapshots
 /tron_snapshot_dataset.csv
+/tron_causal_truth.csv
 
 # The CMake rule above ("Makefile") also matches this project's own
 # hand-written root Makefile, which is source - keep it trackable

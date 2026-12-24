@@ -18,7 +18,7 @@ Each sector is written as an ordinary recording (RECORDING header + the simulato
 lines, as the app writes them), so each opens alone on the sim page; its header carries a "city" block (city id,
 sector letter, offset, sector seed, exit edges). A city index, <city id>.city.json, lists the sectors and their files.
 
-  python3 laptop/tools/city_run.py 1041 --ticks 1200 --fault-profile combined
+  python3 laptop/tools/city_run.py 1041 --ticks 1200 --fault-profile causal
   python3 laptop/tools/city_run.py 1041 --size 3 --out DIR --binary ./tron
   python3 laptop/tools/city_run.py 1 --place antakya_3x3
 
@@ -220,7 +220,7 @@ def main():
     ap.add_argument('--size', type=int, default=3, help='sectors per side, odd (default 3)')
     ap.add_argument('--place', default=None, help='a real place, e.g. antakya_3x3 (sets the size)')
     ap.add_argument('--ticks', type=int, default=1200)
-    ap.add_argument('--fault-profile', default='combined')
+    ap.add_argument('--fault-profile', default='causal', help='causal (realistic, the default), none, mobility, communication, resource, combined or random')
     ap.add_argument('--vbus-loss', type=float, default=None)
     ap.add_argument('--binary', default=os.environ.get('TRON_BINARY', str(PROJECT_DIR / 'tron')))
     ap.add_argument('--out', default=os.environ.get('DASHBOARD_RECORDINGS_DIR', str(TOOLS_DIR / 'recordings')))

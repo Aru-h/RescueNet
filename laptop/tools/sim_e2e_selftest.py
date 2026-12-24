@@ -474,7 +474,7 @@ def check_links(page):
     page.evaluate("() => document.getElementById('msForm').requestSubmit()")
     page.wait_for_url("**/sim?**", timeout=20000)
     url = page.url
-    check("/sim?seed=1012" in url and "ticks=" in url and "faults=" in url and "speed=1" in url,
+    check("/sim?seed=1012" in url and "ticks=" in url and "faults=causal" in url and "speed=1" in url,
           f"the landing's mission setup opens the sim page with its choices, speed included ({url.split('/', 3)[-1]})")
     page.wait_for_function("() => document.getElementById('loading').hidden || /app/.test(document.getElementById('loadingTxt').textContent)", timeout=90000)
     page.evaluate("() => fetch('/api/run-live/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })")
@@ -504,12 +504,13 @@ def check_city(page, recordings_dir):
     page.wait_for_timeout(1000)
     page.click("#optSim")
     page.click("label:has(input[name=msSize][value='3'])")
+    check("Realistic" in page.text_content("#msSum") and "Realistic" in page.text_content("#msFaultNow"), "the setup starts with realistic faults")
     check(not page.is_visible("#msSpeedBox") and "90" in page.inner_text("#msSum"), "3 x 3 in the setup: 90 teams, and no live speed to choose")
     page.fill("#msSeed", "1041")
     page.click("label:has(input[name=msLen][value=custom])")
     page.fill("#msLenHours", "4")
     page.click("#msGo")
-    page.wait_for_url("**/city?seed=1041&ticks=400&faults=combined", timeout=20000)
+    page.wait_for_url("**/city?seed=1041&ticks=400&faults=causal", timeout=20000)
     page.wait_for_selector(".rnl", timeout=20000)
     page.wait_for_function("() => !document.querySelector('.rnl') || document.querySelector('.rnl.wait')", timeout=180000)
     if page.query_selector(".rnl.wait"):

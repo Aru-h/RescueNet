@@ -1,6 +1,19 @@
 # Changelog
 
 
+## Realistic faults in the setup
+
+- **"Realistic" is a new choice under What goes wrong, and the default** for new runs and cities (`city_run.py` too): the
+  causal fault model (`docs/CAUSAL_FAULT_MODEL.md`), where faults come from wear, weak signal, low supplies and
+  aftershocks. Its rates are partly assumed. Old recordings and the other choices are unchanged. Board missions do not
+  offer it yet.
+- **Why:** with Mixed faults nearly every team fails within minutes of the start, recovers, and is then immune for 80 minutes,
+  so all teams fail and rest together about every two hours. Over 24 generated sectors of 12 h, Mixed closed 36 tasks a
+  sector, Realistic 50 and no faults 55. Spreading Mixed's faults out removed the waves but did not help (29).
+- **Fixed:** the setup called the other choices "now and then". They are stress tests: each kind hits every team about
+  every two hours. Rough is not more frequent than Mixed, only harder.
+
+
 ## Antakya: nine sectors
 
 - **Central Antakya as 3 x 3 real sectors** (about 1.1 km across, 1,025 real buildings): choose Antakya and 3 x 3 in the

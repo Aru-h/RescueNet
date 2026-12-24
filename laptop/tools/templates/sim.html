@@ -1370,7 +1370,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
   dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
   var rz; window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { draw(); fitTeams(); drawRing(); resize3D(); placeCard(); }, 120); });
   if (window.RNSky) RNSky.onChange(function () { draw(); if (three) update3D(); });
-  var FAULTS = { none: 'No faults', mobility: 'Movement faults', communication: 'Radio faults', resource: 'Supply faults', combined: 'Mixed faults', random: 'Rough faults' };
+  var FAULTS = { causal: 'Realistic faults', none: 'No faults', mobility: 'Movement faults', communication: 'Radio faults', resource: 'Supply faults', combined: 'Mixed faults', random: 'Rough faults' };
   var LOADER = null;   /* the loading screen (static/shared/rn-loader.js) while a run is being opened */
   function loadFail(msg) {
     if (LOADER) { LOADER.fail(msg, '/replay'); return; }
@@ -1533,7 +1533,7 @@ select option { background: var(--c-bg); color: var(--c-fg); }
     renderTimeline(); setTick(follow ? RUN.last() : D.tick);
   }
   function liveStart() {
-    var seed = parseInt(PARAMS.get('seed'), 10), ticks = parseInt(PARAMS.get('ticks'), 10) || 1200, faults = PARAMS.get('faults') || 'combined', loss = PARAMS.get('loss');
+    var seed = parseInt(PARAMS.get('seed'), 10), ticks = parseInt(PARAMS.get('ticks'), 10) || 1200, faults = PARAMS.get('faults') || 'causal', loss = PARAMS.get('loss');
     if (isNaN(seed)) { loadFail('No city chosen.'); return; }
     LIVE = { state: 'starting', follow: true };
     RUN = RNRun.create(); RUN.header = { seed: seed, ticks: ticks, fault_profile: faults, link_loss: loss === null || loss === '' ? null : +loss };

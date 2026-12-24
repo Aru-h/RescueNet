@@ -156,7 +156,7 @@ a:focus-visible { outline: 2px solid var(--c-fg); outline-offset: 3px; }
     { match: /^antakya_/, kind: 'city', title: 'Antakya, February 2023', blurb: 'One 360 m square of central Antakya, rebuilt from the real streets, buildings and damage. The rescue is simulated: ten teams, twelve hours, up to 20 worksites at a time.', credit: 'Damage: Liu et al., CC BY 4.0. Buildings: Microsoft, ODbL. Streets: © OpenStreetMap contributors, ODbL' },
     { match: /^demo_/, kind: 'sim', title: 'Demo mission', blurb: 'Ten teams through twelve hours of breaking equipment and failing radios, in a city split by a river. The run we show first.' }
   ];
-  var PROFILES = { none: 'No faults', mobility: 'Mobility faults', communication: 'Radio faults', resource: 'Resource faults', combined: 'Mixed faults', random: 'Random faults' };
+  var PROFILES = { causal: 'Realistic faults', none: 'No faults', mobility: 'Mobility faults', communication: 'Radio faults', resource: 'Resource faults', combined: 'Mixed faults', random: 'Random faults' };
   var TICK_S = 36;   /* one simulator tick is 36 seconds (core/mission_state.h) */
   var $ = function (s) { return document.querySelector(s); };
   function hm(ticks) { var m = Math.round(ticks * TICK_S / 60), h = Math.floor(m / 60); return h ? h + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min'; }

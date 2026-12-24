@@ -126,7 +126,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   /* STATIC: set by the static export (laptop/tools/city_site), which has no app behind it */
   var STATIC = window.RN_STATIC || null, Q = new URLSearchParams(STATIC ? STATIC.query : location.search);
   var N = window.RNNotation, GRID = 36, TICK_S = 36, JSON_H = { 'Content-Type': 'application/json' };
-  var FAULTS = { none: 'No faults', mobility: 'Movement faults', communication: 'Radio faults', resource: 'Supply faults', combined: 'Mixed faults', random: 'Rough faults' };
+  var FAULTS = { causal: 'Realistic faults', none: 'No faults', mobility: 'Movement faults', communication: 'Radio faults', resource: 'Supply faults', combined: 'Mixed faults', random: 'Rough faults' };
   var $ = function (id) { return document.getElementById(id); };
   var css = function (v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); };
   var C = null, T = 0, END = 0, hover = null, LAYOUT = null, BASE = null, timer = null;
@@ -323,7 +323,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 
   /* ---- a new city: start it, follow it, then show it ---- */
   function run() {
-    var want = { seed: parseInt(Q.get('seed'), 10), ticks: parseInt(Q.get('ticks'), 10) || 1200, fault_profile: Q.get('faults') || 'combined', size: 3,
+    var want = { seed: parseInt(Q.get('seed'), 10), ticks: parseInt(Q.get('ticks'), 10) || 1200, fault_profile: Q.get('faults') || 'causal', size: 3,
       link_loss: Q.get('loss') === null || Q.get('loss') === '' ? null : +Q.get('loss'), place: Q.get('map') || null };
     $('msg').hidden = true;
     var L = RNLoader.open({ kind: 'Several sectors', name: want.place ? 'Real place' : null, city: want.place ? null : want.seed, steps: [{ label: 'Simulating nine sectors', weight: 85, worst: 3000 }, { label: 'Putting the city together', weight: 15, worst: 900 }] });

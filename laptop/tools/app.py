@@ -658,7 +658,7 @@ def _recording_context(path, preview):
 # city runs at a time, in a background thread the page follows by polling.
 _city_lock = threading.Lock()
 _city_job = None   # {"state", "done", "total", "params", "city", "message", "cancel"}
-CITY_PROFILES = ("none", "mobility", "communication", "resource", "combined", "random")
+CITY_PROFILES = ("causal", "none", "mobility", "communication", "resource", "combined", "random")
 CITY_MAX_TICKS = 7200   # 72 h of mission, as the setup page offers
 
 
@@ -726,7 +726,7 @@ def api_city_run():
         return _bad_json_body()
     try:
         params = {"seed": int(data.get("seed", 1)), "ticks": int(data.get("ticks", 1200)), "size": int(data.get("size", 3)),
-                  "fault_profile": str(data.get("fault_profile", "combined")),
+                  "fault_profile": str(data.get("fault_profile", "causal")),
                   "link_loss": None if data.get("link_loss") is None else float(data["link_loss"]),
                   "place": data.get("place")}
     except (TypeError, ValueError):
