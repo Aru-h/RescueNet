@@ -534,6 +534,26 @@ def check_city(page, recordings_dir):
         check(len(rows) == 9 and not wrong, f"tick {T}: the sector table matches the nine recordings ({wrong or 'all 63 numbers'})")
         check(foot == total and sum(foot[3:]) == 90, f"tick {T}: the city's row adds them up, 90 teams accounted for ({foot})")
 
+    # the hourly reports: at tick 350 the last ones are from tick 300, whatever has happened since
+    page.goto(f"{BASE}/city?id={cid}&t=350")
+    page.wait_for_function("() => window.RNCityTest", timeout=60000)
+    page.click("#tabRep")
+    said = page.evaluate("() => [tblH.textContent, Array.from(document.querySelectorAll('#rep tbody tr')).map(r => Array.from(r.cells).map(c => c.lastChild.textContent.trim()))]")
+    wrong = []
+    for r in said[1]:
+        path = os.path.join(recordings_dir, f"{cid}_sector{r[0]}.jsonl.gz")
+        o, a, d, st = _sector_truth(path, 300)
+        flagged = sum(max(t["consensus_tier"]) >= 2 for t in next(f for f in read_frames(path) if f["tick"] == 300)["teams"])
+        if [int(v) for v in r[1:]] != [o, a, d, st[0], flagged]:
+            wrong.append((r, [o, a, d, st[0], flagged]))
+    check(said[0] == "As reported at T+3 h 0 min" and len(said[1]) == 9 and not wrong, f"the hourly reports are the recordings' own numbers on the hour ({said[0]!r}, {wrong or 'all nine'})")
+    page.goto(f"{BASE}/city?id={cid}&t=50")
+    page.wait_for_function("() => window.RNCityTest", timeout=60000)
+    page.click("#tabRep")
+    check("first reports" in page.inner_text("#tblH").lower() and page.evaluate("() => rep.tBodies[0].rows[0].cells[1].textContent") == "–", "before the first hour there is no report to show")
+    page.goto(f"{BASE}/city?id={cid}&t=100")
+    page.wait_for_function("() => window.RNCityTest", timeout=60000)
+
     page.keyboard.press("ArrowRight")
     check(page.evaluate("() => RNCityTest.tick()") == 101, "the right arrow steps one tick on")
     page.goto(f"{BASE}/city?id={cid}&t=300")

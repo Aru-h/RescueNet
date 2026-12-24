@@ -14,8 +14,9 @@ import threading
 
 GRID = 36
 EVERY = 5                 # ticks between team samples (5 ticks = 3 minutes of mission)
+REPORT = 100              # ticks between a sector's reports (one hour of mission; docs/REQUIREMENTS.md R11)
 LIVE = {0, 1, 2, 5}       # incident types that can hold a live rescue (static/shared/rn-run.js LIVE)
-VERSION = 1               # of the overview's format: a cached one of another version is built again
+VERSION = 2               # of the overview's format: a cached one of another version is built again
 ID_RE = re.compile(r'^[A-Za-z0-9_-]+$')
 
 
@@ -35,10 +36,19 @@ def parse_map(static_map):
     return roads, water, bridges
 
 
+def report(t, sites, teams):
+    """What a sector tells the city on the hour: [tick, worksites waiting, active, done, teams free, teams flagged].
+    Only what its teams know: worksites they have found, and teams that three or more peers agree are in trouble
+    (consensus tier 2), never the injected faults."""
+    states = [w[4][-1][1] for w in sites.values()]
+    return [t, states.count(0), sum(1 for s in states if s in (1, 2)), states.count(3),
+            sum(1 for m in teams if m['status'] == 0), sum(1 for m in teams if max(m.get('consensus_tier') or [0]) >= 2)]
+
+
 def read_sector(path, entry):
     """One sector's part of the overview, from its recording."""
     env = static_map = None
-    order, sites, samples, last = [], {}, [], 0
+    order, sites, samples, reports, last = [], {}, [], [], 0
     with gzip.open(path, 'rt') as fh:
         for line in fh:
             if line.startswith('STATICENV ') and env is None:
@@ -60,6 +70,8 @@ def read_sector(path, entry):
                         w[4].append([t] + state)
                 if t % EVERY == 0:
                     samples.append([[m['x'], m['y'], m['status']] for m in frame['teams']])
+                if t and t % REPORT == 0:
+                    reports.append(report(t, sites, frame['teams']))
     if env is None or static_map is None or not samples:
         raise ValueError(f'{path.name} holds no run')
     roads, water, bridges = parse_map(static_map)
@@ -70,7 +82,7 @@ def read_sector(path, entry):
     return {**{k: entry[k] for k in ('sector', 'col', 'row', 'offset', 'exit_edges', 'file')},
             'last_tick': last, 'roads': roads, 'water': water, 'bridges': bridges, 'buildings': buildings,
             'exits': [[g['x'], g['y']] for g in env.get('gateways', [])], 'epicenter': env.get('epicenter'),
-            'worksites': [sites[i] for i in order], 'teams': samples}
+            'worksites': [sites[i] for i in order], 'teams': samples, 'reports': reports}
 
 
 def index(folder, city_id):

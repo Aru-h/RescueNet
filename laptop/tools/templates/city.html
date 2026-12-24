@@ -39,7 +39,7 @@ h1 { margin: 0; font-size: 22px; font-weight: 900; font-stretch: 125%; text-tran
 .side h2 { margin: 0; font-weight: 400; }
 table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 th { font-weight: 400; font-size: 9.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--c-faint); text-align: right; vertical-align: bottom; padding: 0 0 6px 8px; }
-thead tr:first-child th { padding-bottom: 2px; color: var(--c-mute); text-align: center; }
+#tbl thead tr:first-child th { padding-bottom: 2px; color: var(--c-mute); text-align: center; }
 thead tr:last-child th, tbody td, tfoot td { border-bottom: 1px solid var(--c-rule); }
 td { text-align: right; padding: 7px 0 7px 8px; }
 th:first-child, td:first-child { text-align: left; padding-left: 4px; }
@@ -49,6 +49,11 @@ tbody a { display: block; padding: 5px 0; color: inherit; text-decoration: none;
 tbody tr { cursor: pointer; }
 tbody tr.hot td { background: color-mix(in srgb, var(--c-fg) 8%, transparent); }
 td.zero { color: var(--c-faint); }
+tbody td .d { color: var(--c-faint); font-size: 10.5px; margin-right: 7px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; }
+.tabs button { background: none; border: 1px solid var(--c-rule); color: var(--c-mute); padding: 9px 6px; cursor: pointer; }
+.tabs button + button { border-left: 0; }
+.tabs button[aria-pressed=true] { background: var(--c-fg); color: var(--c-bg); }
 tfoot td { color: var(--c-mute); border-bottom: 0; }
 .key { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; color: var(--c-mute); font-size: 10px; }
 .key li { display: flex; align-items: center; gap: 8px; }
@@ -86,7 +91,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   <div class="main">
     <div class="mapwrap"><canvas id="map" role="img" aria-label="The city, sector by sector: roads, water, buildings by damage, worksites and teams. The table beside it opens each sector."></canvas></div>
     <aside class="side">
-      <h2 class="mono">Sectors at this moment</h2>
+      <div class="tabs" role="group" aria-label="What the table shows"><button type="button" class="mono" id="tabNow" aria-pressed="true">Now</button><button type="button" class="mono" id="tabRep" aria-pressed="false">Hourly reports</button></div>
+      <h2 class="mono" id="tblH">Sectors at this moment</h2>
       <table id="tbl">
         <thead>
           <tr><th></th><th colspan="3">Worksites</th><th colspan="4" class="gap">Teams</th></tr>
@@ -96,6 +102,11 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
         <tbody></tbody>
         <tfoot></tfoot>
       </table>
+      <table id="rep" hidden>
+        <thead><tr><th scope="col">Sector</th><th scope="col" title="Found, no team on it yet; beside it, the change since the report before">Waiting</th><th scope="col">Active</th><th scope="col">Done</th><th scope="col" title="Teams ready, nothing to do at that moment">Free teams</th><th scope="col" title="Teams that three or more of their peers agree are in trouble">Flagged</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="note" id="repNote" hidden>On the hour, each sector sums up what its own teams know. <b>No team acts on these reports yet</b>, and every report is assumed to arrive.</p>
       <ul class="key mono" id="key"></ul>
       <p class="note"><b>Each sector plans on its own.</b> Its 10 teams stay in it and do not hear from the other sectors, like teams assigned to an INSARAG sector. One earthquake hits the whole city, centred in the middle sector, so the outer sectors have less to do.</p>
       <p class="note" id="prov"></p>
@@ -187,29 +198,48 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   }
 
   /* ---- the table: rows are made once, so a click never lands on a row that was just replaced ---- */
+  function wire(tr, S) {                        /* a row stands for its sector: hover, focus, click */
+    tr.dataset.sector = S.sector; var a = tr.querySelector('a'); a.textContent = S.sector; a.setAttribute('aria-label', 'Open sector ' + S.sector);
+    tr.onclick = function (e) { if (!e.target.closest('a')) open(S); };
+    tr.onmouseenter = a.onfocus = function () { setHover(S); };
+    tr.onmouseleave = a.onblur = function () { setHover(null); };
+    return a;
+  }
   function buildTable() {
     var body = $('tbl').tBodies[0];
     C.sectors.forEach(function (S) {
-      var tr = document.createElement('tr'); S.tr = tr; tr.dataset.sector = S.sector;
+      var tr = document.createElement('tr'), rr = document.createElement('tr');
       tr.innerHTML = '<td><a></a></td><td></td><td></td><td></td><td class="gap"></td><td></td><td></td><td></td>';
-      S.a = tr.querySelector('a'); S.a.textContent = S.sector; S.a.setAttribute('aria-label', 'Open sector ' + S.sector);
-      tr.onclick = function (e) { if (!e.target.closest('a')) open(S); };
-      tr.onmouseenter = S.a.onfocus = function () { setHover(S); };
-      tr.onmouseleave = S.a.onblur = function () { setHover(null); };
-      body.appendChild(tr);
+      rr.innerHTML = '<td><a></a></td><td></td><td></td><td></td><td></td><td></td>';
+      S.rows = [tr, rr]; S.links = [wire(tr, S), wire(rr, S)]; body.appendChild(tr); $('rep').tBodies[0].appendChild(rr);
     });
     $('tbl').tFoot.innerHTML = '<tr><td>City</td><td></td><td></td><td></td><td class="gap"></td><td></td><td></td><td></td></tr>';
   }
   function fill(tr, c) {
     [c.open, c.active, c.complete, c.t[2], c.t[1], c.t[3], c.t[0]].forEach(function (v, i) { var td = tr.cells[i + 1]; td.textContent = v; td.classList.toggle('zero', !v); });
   }
+  /* ---- the hourly reports: the last one before the moment on screen, and how the waiting list changed since the one before ---- */
+  var REP = false;
+  function reports() {
+    var due = 0;
+    C.sectors.forEach(function (S) {
+      var past = S.reports.filter(function (r) { return r[0] <= T; }), r = past[past.length - 1], p = past[past.length - 2]; if (r) due = r[0];
+      for (var i = 1; i < 6; i++) { var td = S.rows[1].cells[i], v = r ? r[i] : null; td.textContent = v === null ? '–' : v; td.classList.toggle('zero', !v); }
+      if (r && p && r[1] !== p[1]) { var d = document.createElement('span'); d.className = 'd'; d.textContent = (r[1] > p[1] ? '+' : '−') + Math.abs(r[1] - p[1]); S.rows[1].cells[1].prepend(d); }
+    });
+    $('tblH').textContent = !REP ? 'Sectors at this moment' : due ? 'As reported at ' + clock(due) : 'The first reports come at T+1 h';
+  }
+  function showReports(on) {
+    REP = on; $('tbl').hidden = on; $('rep').hidden = $('repNote').hidden = !on;
+    $('tabNow').setAttribute('aria-pressed', !on); $('tabRep').setAttribute('aria-pressed', on); reports();
+  }
   function render() {
     var sum = { open: 0, active: 0, complete: 0, t: [0, 0, 0, 0] };
     C.sectors.forEach(function (S) {
-      var c = counts(S); fill(S.tr, c); S.a.href = sectorHref(S);
+      var c = counts(S); fill(S.rows[0], c); S.links.forEach(function (a) { a.href = sectorHref(S); });
       ['open', 'active', 'complete'].forEach(function (k) { sum[k] += c[k]; }); c.t.forEach(function (v, i) { sum.t[i] += v; });
     });
-    fill($('tbl').tFoot.rows[0], sum);
+    fill($('tbl').tFoot.rows[0], sum); reports();
     $('clock').textContent = clock(T); $('tick').textContent = 'Tick ' + T + ' of ' + C.ticks; $('range').value = T;
     $('range').setAttribute('aria-valuetext', clock(T)); draw();
   }
@@ -217,7 +247,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   function remember() {
     try { history.replaceState(null, '', STATIC ? STATIC.cityHref(T) : '/city?id=' + encodeURIComponent(C.id) + '&t=' + T); } catch (e) { /* a sandboxed frame */ }
   }
-  function setHover(S) { if (S === hover) return; hover = S; C.sectors.forEach(function (k) { k.tr.classList.toggle('hot', k === S); }); $('map').classList.toggle('over', !!S); draw(); }
+  function setHover(S) { if (S === hover) return; hover = S; C.sectors.forEach(function (k) { k.rows.forEach(function (r) { r.classList.toggle('hot', k === S); }); }); $('map').classList.toggle('over', !!S); draw(); }
   function play(on) {
     clearInterval(timer); timer = null;
     $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
@@ -245,6 +275,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
     map.onclick = function (e) { var S = sectorAt(e); if (S) open(S); };
     $('range').oninput = function () { play(false); setTick(+this.value); };
     $('play').onclick = function () { play(!timer); };
+    $('tabNow').onclick = function () { showReports(false); }; $('tabRep').onclick = function () { showReports(true); };
     document.addEventListener('keydown', function (e) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       var onControl = e.target.closest && e.target.closest('button, a');

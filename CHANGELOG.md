@@ -5,6 +5,8 @@
 
 - **City view** (`/city`): the nine sectors of a recorded 3 x 3 city on one map at any moment, with a table of each
   sector's worksites and teams (all 90 accounted for), a timeline, and a click into any sector on the sim page.
+- **Hourly reports:** the city view can show what each sector reports on the hour: worksites waiting (and the change since
+  the last report), active and done, free teams, and teams their peers flag. No team acts on the reports yet.
 - **Setup:** "Size" chooses one live sector or a 3 x 3 city. A city is simulated in the background (`/api/cities/run`)
   with real progress and a Stop that saves nothing, then opens.
 - **Run list:** cities have their own section; their sectors no longer appear as separate runs.
