@@ -110,3 +110,5 @@ board/STM32N6570-DK/vendor/mtk3_bsp2/
 # checked-in single source of truth is ml/feature_spec.json, which
 # ml/data_prep.py also writes directly, not this copy.
 /data_prep_output/
+# linker maps are ignored above; these are places the simulator can run
+!data/real_cities/maps/*.map
